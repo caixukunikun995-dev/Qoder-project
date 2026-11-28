@@ -21,8 +21,8 @@ export class Bullet {
         const dy = this.y - a.y;
         const sameLevel = (a.level || 0) === this.level;
         if (a.alive && a.team !== this.team && a !== this.owner && (sameLevel || game.map.crossOverlook(this.owner, a)) && Math.abs(a.x - this.x) < a.radius + 1 && dy > -23 && dy < 3) {
-          // 受击框上段对应 sprite 头部（头顶 -23、头底 ≈ -16），头盔只在这一段生效；腿脚段 dy >= -6
-          const awpLethal = this.kind === 'awp' && dy < -6;
+          // 受击框上段对应 sprite 头部（头顶 -23、头底 ≈ -16），头盔只在这一段生效；AWP 命中任意部位一击必杀
+          const awpLethal = this.kind === 'awp';
           game.damage(this.owner, a, awpLethal ? 10000 : this.dmg, this.kill, false, dy < -15);
           this.alive = false; break;
         }

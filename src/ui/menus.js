@@ -100,9 +100,9 @@ export function drawSettings(g, game) {
   button(g, game, L.shake, game.settings.shake ? '开' : '关', 9, game.settings.shake);
   g.text('动态扩散', 224, 116, { color: COLORS.text, size: 9, font: CJK });
   button(g, game, L.spread, game.settings.spread ? '开' : '关', 9, game.settings.spread);
-  g.text('WASD 移动 · 鼠标瞄准 / 左键射击 · R 换弹 · 1/2 切枪 · 4 军刀', 84, 136, { color: COLORS.dim, size: 7, font: CJK });
-  g.text('G 按住蓄力投掷 · H 切换雷种 · E 下包 / 拆包 / 拾取', 84, 147, { color: COLORS.dim, size: 7, font: CJK });
-  g.text('B 购买 · M 静音 · Esc 暂停 / 返回 · 走上楼梯可上二楼', 84, 158, { color: COLORS.dim, size: 7, font: CJK });
+  g.text('WASD 移动 · 鼠标瞄准 / 左键射击 · R 换弹 · 1/2 切枪 · 3 军刀（再按切电击枪）', 84, 136, { color: COLORS.dim, size: 7, font: CJK });
+  g.text('4 切投掷物（左键蓄力投掷） · G 快速投掷 · H 换雷 · E 下包 / 拆包 / 拾取', 84, 147, { color: COLORS.dim, size: 7, font: CJK });
+  g.text('B 购买 · Tab 战绩 · M 静音 · Esc 暂停 / 返回 · 走上楼梯可上二楼', 84, 158, { color: COLORS.dim, size: 7, font: CJK });
   button(g, game, L.back, '返回', 10);
 }
 
@@ -314,4 +314,43 @@ export function drawRoundEnd(g, game) {
   g.text(`比分 CT ${game.scores.CT} : ${game.scores.T} T`, x + w - 12, y + 12, { align: 'right', color: COLORS.dim, size: 9 });
   if (game.roundMvp) g.text(`★ MVP  ${game.roundMvp.name}  (${game.roundMvp.roundKills} 击杀 · ${Math.round(game.roundMvp.roundDmg)} 伤害)`, x + 16, y + 48, { color: '#e8c060', size: 8, font: CJK });
   g.text(`下一回合 ${Math.max(0, Math.ceil(game.stateT))}s`, x + w - 12, y + 60, { align: 'right', color: COLORS.dim, size: 7, font: CJK });
+}
+
+export function drawRoundOver(g, game) {
+  const teamCol = game.roundWinner === TEAM.CT ? COLORS.ct : COLORS.t;
+  const w = 300, x = (VIEW_W - w) / 2, y = 8;
+  g.rect(x, y, w, 26, 'rgba(12,14,18,0.85)');
+  g.rect(x, y, 3, 26, teamCol);
+  g.text(`${game.roundWinner === TEAM.CT ? '反恐精英' : '恐怖分子'} 获胜 · ${game.roundReason}`, x + 12, y + 8, { color: teamCol, size: 10, bold: true, font: CJK });
+  g.text(`收尾 ${Math.max(0, Math.ceil(game.stateT))}s · 可移动 / 射击 / 捡枪`, x + 12, y + 18, { color: COLORS.dim, size: 7, font: CJK });
+}
+
+export function drawScoreboard(g, game) {
+  g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(6,8,12,0.55)');
+  const x = 30, y = 60, w = 420, h = 150;
+  g.rect(x, y, w, h, 'rgba(12,14,18,0.95)');
+  g.stroke(x, y, w, h, 'rgba(255,255,255,0.18)');
+  g.text(`CT ${game.scores.CT} : ${game.scores.T} T`, x + w / 2, y + 12, { align: 'center', color: COLORS.text, size: 14, bold: true });
+  g.text(`第 ${game.round} 回合`, x + w / 2, y + 24, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
+  [TEAM.CT, TEAM.T].forEach((team, ci) => {
+    const cx = x + 10 + ci * 205;
+    const col = team === TEAM.CT ? COLORS.ct : COLORS.t;
+    g.text(team === TEAM.CT ? '反恐精英' : '恐怖分子', cx, y + 36, { color: col, size: 9, bold: true, font: CJK });
+    g.text('K', cx + 90, y + 36, { align: 'right', color: COLORS.dim, size: 7 });
+    g.text('D', cx + 115, y + 36, { align: 'right', color: COLORS.dim, size: 7 });
+    g.text('伤害', cx + 150, y + 36, { align: 'right', color: COLORS.dim, size: 7, font: CJK });
+    g.text('$', cx + 190, y + 36, { align: 'right', color: COLORS.dim, size: 7 });
+    const rows = game.actors.filter(a => a.team === team).sort((a, b) => b.kills - a.kills || b.dmgDealt - a.dmgDealt);
+    rows.forEach((a, i) => {
+      const ry = y + 50 + i * 16;
+      if (a.isPlayer) g.rect(cx - 4, ry - 8, 198, 14, 'rgba(143,211,255,0.15)');
+      g.circle(cx + 2, ry - 3, 2, a.alive ? col : 'rgba(120,120,120,0.5)');
+      g.text(a.name, cx + 8, ry, { color: a.alive ? COLORS.text : COLORS.dim, size: 8, font: CJK });
+      g.text(`${a.kills}`, cx + 90, ry, { align: 'right', color: COLORS.text, size: 8 });
+      g.text(`${a.deaths}`, cx + 115, ry, { align: 'right', color: COLORS.dim, size: 8 });
+      g.text(`${Math.round(a.dmgDealt)}`, cx + 150, ry, { align: 'right', color: COLORS.dim, size: 8 });
+      g.text(`${a.money}`, cx + 190, ry, { align: 'right', color: COLORS.money, size: 8 });
+    });
+  });
+  g.text('按住 Tab 查看 · 松开关闭', x + w / 2, y + h - 8, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
 }

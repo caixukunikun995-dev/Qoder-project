@@ -32,7 +32,7 @@ export class Actor {
   }
   refillPistol() { const d = WEAPONS[defaultPistol(this.team)]; this.secondary = { id: d.id, mag: d.mag, reserve: d.reserve }; }
   cur() {
-    if (this.slot === 'knife') return this.knife;
+    if (this.slot === 'knife' || this.slot === 'nade') return this.knife;
     if (this.slot === 'zeus' && this.zeus) return this.zeus;
     return this.slot === 'primary' && this.primary ? this.primary : this.secondary;
   }

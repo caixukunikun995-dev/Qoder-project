@@ -1,4 +1,4 @@
-import { VIEW_W, VIEW_H, COLORS, TEAM } from '../config.js';
+import { VIEW_W, VIEW_H, COLORS, TEAM, NADES } from '../config.js';
 const CJK = '"Microsoft YaHei", sans-serif';
 
 function fmt(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${s < 10 ? '0' : ''}${s}`; }
@@ -87,12 +87,18 @@ export function drawHUD(g, game) {
     g.text(`${p.nades[n]}`, nx - 2, VIEW_H - 45, { align: 'right', color: COLORS.dim, size: 6 });
     nx -= 16;
   }
-  if (owned.length) g.text('按住 G 蓄力投掷 · H 换雷', VIEW_W - 10, VIEW_H - 64, { align: 'right', color: COLORS.dim, size: 6, font: CJK });
+  if (owned.length) g.text('4 切投掷物 · 左键/G 蓄力投掷', VIEW_W - 10, VIEW_H - 64, { align: 'right', color: COLORS.dim, size: 6, font: CJK });
   const def = p.curDef();
-  g.text(def.name, VIEW_W - 10, VIEW_H - 38, { align: 'right', color: COLORS.dim, size: 7, font: CJK });
-  weaponIcon(g, VIEW_W - 78, VIEW_H - 28, def);
+  const nadeHeld = p.slot === 'nade';
+  const nd = NADES[game.nadeSel];
+  const wname = nadeHeld ? (game.nadeSel === 'fire' ? (p.team === TEAM.T ? nd.nameT : nd.nameCT) : nd.name) : def.name;
+  g.text(wname, VIEW_W - 10, VIEW_H - 38, { align: 'right', color: COLORS.dim, size: 7, font: CJK });
+  if (nadeHeld) nadeIcon(g, VIEW_W - 72, VIEW_H - 26, game.nadeSel, '#ffffff');
+  else weaponIcon(g, VIEW_W - 78, VIEW_H - 28, def);
   const w = p.cur();
-  if (def.cat === 'melee') {
+  if (nadeHeld) {
+    g.text(`${p.nades[game.nadeSel]}`, VIEW_W - 34, VIEW_H - 27, { align: 'right', color: '#ffffff', size: 15, bold: true });
+  } else if (def.cat === 'melee') {
     g.text('近战', VIEW_W - 34, VIEW_H - 26, { align: 'right', color: '#ffffff', size: 12, font: CJK });
   } else if (p.reloadT > 0) {
     g.text('换弹', VIEW_W - 34, VIEW_H - 26, { align: 'right', color: COLORS.dim, size: 12, font: CJK });

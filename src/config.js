@@ -20,7 +20,7 @@ export const OT = { half: 3, win: 4, start: 16000 };
 export const PLAYER = { radius: 6, hp: 100, speed: 98, walkSpeed: 46 };
 
 export const TIMING = {
-  buy: 15, round: 115, bomb: 40, plant: 3.2, defuse: 10, defuseKit: 5, roundEnd: 4,
+  buy: 15, round: 115, bomb: 40, plant: 3.2, defuse: 10, defuseKit: 5, roundEnd: 4, over: 5,
   matchMin: 3, matchMax: 23, loading: 2.2,
 };
 
@@ -106,15 +106,15 @@ export const NADE_THROW = {
 
 export const BOT = {
   radius: 6, hp: 100, speed: 62,
-  reaction: 0.8, aimError: 0.30, sight: 160, fireRange: 140,
-  dmgMul: 0.45, fireMul: 1.8,
+  reaction: 0.55, aimError: 0.16, sight: 175, fireRange: 155,
+  dmgMul: 0.6, fireMul: 1.45,
   fov: 2.4, dodge: 0.4,
 };
 
 export const DIFFICULTIES = {
-  easy: { label: '简单', desc: '机器人枪马、反应慢、伤害低，适合练图', bot: { speed: 54, reaction: 1.1, aimError: 0.42, sight: 130, fireRange: 115, dmgMul: 0.32, fireMul: 2.2, fov: 1.9, dodge: 0.12 } },
-  normal: { label: '普通', desc: '默认强度：熟悉地图与节奏后再挑战更高', bot: { speed: 62, reaction: 0.8, aimError: 0.30, sight: 160, fireRange: 140, dmgMul: 0.45, fireMul: 1.8, fov: 2.4, dodge: 0.4 } },
-  hard: { label: '困难', desc: '机器人枪准、反应快、伤害高，正面刚枪吃亏', bot: { speed: 70, reaction: 0.5, aimError: 0.18, sight: 200, fireRange: 170, dmgMul: 0.7, fireMul: 1.4, fov: 2.9, dodge: 0.75 } },
+  easy: { label: '简单', desc: '机器人枪马、反应慢、伤害低，适合练图', bot: { speed: 54, reaction: 0.85, aimError: 0.28, sight: 140, fireRange: 130, dmgMul: 0.42, fireMul: 1.8, fov: 1.9, dodge: 0.12 } },
+  normal: { label: '普通', desc: '默认强度：熟悉地图与节奏后再挑战更高', bot: { speed: 62, reaction: 0.55, aimError: 0.16, sight: 175, fireRange: 155, dmgMul: 0.6, fireMul: 1.45, fov: 2.4, dodge: 0.4 } },
+  hard: { label: '困难', desc: '机器人枪准、反应快、伤害高，正面刚枪吃亏', bot: { speed: 70, reaction: 0.35, aimError: 0.10, sight: 210, fireRange: 185, dmgMul: 0.85, fireMul: 1.15, fov: 2.9, dodge: 0.75 } },
 };
 
 export const defaultPistol = (side) => (side === TEAM.T ? 'glock' : 'usp');
@@ -132,4 +132,4 @@ export const SPREAD = {
 export const isSniper = (def) => def.id === 'awp' || def.id === 'ssg08';
 
 // 狙击长按瞄准：zoom 聚焦鼠标、镜半径随按住时间收缩、镜外渐模糊
-export const SCOPE = { zoom: 1.7, focus: 0.55, time: 0.9, r0: 90, r1: 26, blur: 6 };
+export const SCOPE = { zoom: 1.13, focus: 0.55, time: 0.9, r0: 90, r1: 26, blur: 6 };

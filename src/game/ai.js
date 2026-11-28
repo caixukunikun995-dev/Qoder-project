@@ -104,10 +104,10 @@ function threatSite(game) {
     const s = game.map.sites[k];
     let t = 0, ct = 0;
     for (const a of game.actors) {
-      if (!a.alive || dist(a.x, a.y, s.cx, s.cy) > 80) continue;
+      if (!a.alive || dist(a.x, a.y, s.cx, s.cy) > 100) continue;
       if (a.team === TEAM.T) t++; else ct++;
     }
-    if (t > 0 && t > ct && t - ct > bestScore) { bestScore = t - ct; best = k; }
+    if (t > 0 && t >= ct && t * 2 - ct > bestScore) { bestScore = t * 2 - ct; best = k; }
   }
   return best;
 }
@@ -169,8 +169,38 @@ function objectiveTarget(game, bot) {
     const room = game.map.upper.find(u => u.site === b.site);
     if (room) return { x: room.cx + ((bot.id * 37) % 5 - 2) * 9, y: room.cy + ((bot.id * 53) % 5 - 2) * 9, level: 1 };
   }
+  // CT 游猎位：先压到本点与 T 出生点的中点，到位后持续追最近的 T，主动找人打而不是全程蹲点
+  if (bot.team === TEAM.CT && b.role === 'hunt' && bomb.state === 'carried') {
+    if (!b.hunting) {
+      const s = game.map.sites[b.site];
+      const ts = game.map.spawns(TEAM.T, 1)[0];
+      const mx = (s.cx + ts.x) / 2, my = (s.cy + ts.y) / 2;
+      if (dist(bot.x, bot.y, mx, my) > 45) return { x: mx, y: my, level: 0 };
+      b.hunting = true;
+    }
+    const prey = nearestEnemy(game, bot, TEAM.T);
+    if (prey) return { x: prey.x, y: prey.y, level: prey.level || 0 };
+  }
+  // 玩家带包且离点还远时，T 队友放弃蹲掩体，主动猎杀 CT 清场；玩家压到点附近再收拢支援
+  if (bot.team === TEAM.T && bomb.state === 'carried' && bomb.carrier && bomb.carrier.isPlayer) {
+    const s = game.map.sites[b.site];
+    if (dist(bomb.carrier.x, bomb.carrier.y, s.cx, s.cy) > 90) {
+      const prey = nearestEnemy(game, bot, TEAM.CT);
+      if (prey) return { x: prey.x, y: prey.y, level: prey.level || 0 };
+    }
+  }
   const s = siteSpot(game, b.site, bot.id);
   return { x: s.x, y: s.y, level: 0 };
+}
+
+function nearestEnemy(game, bot, team) {
+  let best = null, bd = Infinity;
+  for (const a of game.actors) {
+    if (!a.alive || a.team !== team) continue;
+    const d = dist(bot.x, bot.y, a.x, a.y);
+    if (d < bd) { bd = d; best = a; }
+  }
+  return best;
 }
 
 function moveAlongPath(game, bot, target, dt) {
@@ -184,7 +214,7 @@ function moveAlongPath(game, bot, target, dt) {
     const wp = b.path[b.pathI];
     if (dist(bot.x, bot.y, wp.x, wp.y) < 4) { b.pathI++; bot.moving = false; return; }
     const [nx, ny] = norm(wp.x - bot.x, wp.y - bot.y);
-    const sp = BOT.speed * (b.haste ? 1.35 : 1) * (b.invT > 0 ? 0.55 : 1);
+    const sp = BOT.speed * (b.haste ? 1.5 : 1) * (b.invT > 0 ? (bot.team === TEAM.CT ? 0.8 : 0.55) : 1);
     moveActor(game.map, bot, nx * sp * dt, ny * sp * dt);
     bot.angle = angleLerp(bot.angle, Math.atan2(ny, nx), Math.min(1, dt * 6));
     bot.moving = true; bot.moveX = nx; bot.moveY = ny;
@@ -197,7 +227,7 @@ export function updateBot(game, bot, dt) {
   const b = bot.brain;
   b.repathT -= dt; b.reactT -= dt;
   b.burstT -= dt;
-  if (b.burstT <= 0) { b.burstOn = !b.burstOn; b.burstT = b.burstOn ? rand(0.45, 0.8) : rand(0.25, 0.5); }
+  if (b.burstT <= 0) { b.burstOn = !b.burstOn; b.burstT = b.burstOn ? rand(0.6, 1.0) : rand(0.15, 0.3); }
   bot.planting = false; bot.defusing = false;
 
   if (bot.team === TEAM.CT) {
@@ -217,7 +247,7 @@ export function updateBot(game, bot, dt) {
 
   // 枪声调查：同层近距离的新鲜敌方枪声 → 慢速摸向声源 4 秒
   const ls = game.lastShot;
-  if (ls && ls.team !== bot.team && (ls.level || 0) === (bot.level || 0) && game.time - ls.t < 0.5 && dist(bot.x, bot.y, ls.x, ls.y) < 260) { b.inv = { x: ls.x, y: ls.y }; b.invT = 4; }
+  if (ls && ls.team !== bot.team && (ls.level || 0) === (bot.level || 0) && game.time - ls.t < 0.5 && dist(bot.x, bot.y, ls.x, ls.y) < 260) { b.inv = { x: ls.x, y: ls.y }; b.invT = bot.team === TEAM.CT ? 5 : 4; }
   if (b.invT > 0) b.invT -= dt; else b.inv = null;
 
   const enemy = bot.blind > 0 ? null : visibleEnemy(game, bot);
@@ -259,7 +289,7 @@ export function updateBot(game, bot, dt) {
     }
   }
 
-  const retreat = enemy && bot.hp < 35 && ed > 50;
+  const retreat = enemy && bot.hp < 20 && ed > 50;
   if (b.dodgeT > 0) {
     moveActor(game.map, bot, b.dodgeX * BOT.speed * 1.25 * dt, b.dodgeY * BOT.speed * 1.25 * dt);
     bot.moving = true; bot.moveX = b.dodgeX; bot.moveY = b.dodgeY;
@@ -282,7 +312,7 @@ export function updateBot(game, bot, dt) {
     const atSpot = dist(bot.x, bot.y, target.x, target.y) < 12 && sameFloor;
     // 驻守锁：一旦在驻守点附近就持续驻守，避免找掩体时 arrived 翻转被拉回点中心抖动
     const holding = b.hold && dist(bot.x, bot.y, b.hold.x, b.hold.y) < 70 && sameFloor;
-    if (bot.team === TEAM.CT && game.bomb.state !== 'planted' && (holding || atSpot)) {
+    if (bot.team === TEAM.CT && game.bomb.state !== 'planted' && b.role !== 'hunt' && (holding || atSpot)) {
       b.holdT -= dt;
       if (b.holdT <= 0 || !b.hold) {
         b.holdT = rand(2.5, 5);
@@ -297,9 +327,9 @@ export function updateBot(game, bot, dt) {
         bot.moving = false;
         bot.angle = angleLerp(bot.angle, b.faceAngle + Math.sin(game.time * 0.7 + bot.id) * 0.45, Math.min(1, dt * 4));
       }
-    } else if (bot.team === TEAM.T && game.bomb.state === 'carried' && b.role !== 'carrier' && (holding || atSpot)) {
+    } else if (bot.team === TEAM.T && game.bomb.state === 'carried' && b.role !== 'carrier' && !(game.bomb.carrier && game.bomb.carrier.isPlayer) && (holding || atSpot) && !(game.bomb.carrier && dist(bot.x, bot.y, game.bomb.carrier.x, game.bomb.carrier.y) < 70)) {
       b.holdT -= dt;
-      if (b.holdT <= 0 || !b.hold) { b.holdT = rand(1.5, 3); b.hold = holdSpot(game, bot, target, 0); }
+      if (b.holdT <= 0 || !b.hold) { b.holdT = rand(0.6, 1.4); b.hold = holdSpot(game, bot, target, 0); }
       moveAlongPath(game, bot, { x: b.hold.x, y: b.hold.y, level: 0 }, dt);
     } else {
       if (dist(bot.x, bot.y, target.x, target.y) > 80) b.hold = null;
@@ -309,9 +339,10 @@ export function updateBot(game, bot, dt) {
 
   const enemyNear = enemy && ed < 130;
   const bomb = game.bomb;
+  const live = game.state === 'live';
   if (bot.team === TEAM.T) {
-    if (bomb.state === 'carried' && bomb.carrier === bot && (bot.level || 0) === 0 && game.map.siteAt(bot.x, bot.y) && !enemyNear) bot.planting = true;
-  } else if (bomb.state === 'planted' && (bot.level || 0) === (bomb.level || 0) && dist(bot.x, bot.y, bomb.x, bomb.y) < 14 && !enemyNear) {
+    if (live && bomb.state === 'carried' && bomb.carrier === bot && (bot.level || 0) === 0 && game.map.siteAt(bot.x, bot.y) && !enemyNear) bot.planting = true;
+  } else if (live && bomb.state === 'planted' && (bot.level || 0) === (bomb.level || 0) && dist(bot.x, bot.y, bomb.x, bomb.y) < 14 && !enemyNear && (!bomb.defuser || bomb.defuser === bot)) {
     bot.defusing = true;
   }
   if (!enemy) b.reactT = BOT.reaction;

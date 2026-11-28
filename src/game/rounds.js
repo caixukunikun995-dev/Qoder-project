@@ -36,7 +36,7 @@ export function swapSides(game) {
 
 function assignRoles(game) {
   const ts = game.actors.filter(a => a.team === TEAM.T && a.alive);
-  const carrier = game.player.team === TEAM.T ? game.player : choice(ts);
+  const carrier = choice(ts);
   const bots = ts.filter(a => !a.isPlayer);
   const keys = Object.keys(game.map.sites);
   const main = choice(keys);
@@ -59,10 +59,10 @@ function assignRoles(game) {
   }
   game.tPlan = { tactic, main, alt, rotated: false, lastBucket: -1 };
   const cts = game.actors.filter(a => a.team === TEAM.CT && !a.isPlayer);
-  cts.forEach((a, i) => { a.brain = mk('defend', keys[i % keys.length]); a.brain.lastTarget = { x: a.x, y: a.y }; });
+  cts.forEach((a, i) => { a.brain = mk(i === cts.length - 1 ? 'hunt' : 'defend', keys[i % keys.length]); a.brain.lastTarget = { x: a.x, y: a.y }; });
   // 每个包点派一名守军上二楼俯视口驻守，形成立体交叉火力
   for (const room of game.map.upper) {
-    const guard = cts.find(a => a.brain.site === room.site && !a.brain.upper);
+    const guard = cts.find(a => a.brain.site === room.site && !a.brain.upper && a.brain.role !== 'hunt');
     if (guard) guard.brain.upper = true;
   }
   return carrier;
@@ -104,6 +104,7 @@ export function startRound(game, pistol = false) {
   if (game.player.team === TEAM.T && game.tPlan) {
     const names = { rush: '全员快攻', split: '两路夹击', lurk: '单摸牵制' };
     game.addMsg(`本回合战术：${names[game.tPlan.tactic]} · 主攻 ${game.tPlan.main} 点`);
+    game.addMsg(`雷包由 ${carrier.name} 携带`);
   }
   if (!pistol) for (const a of game.actors) if (!a.isPlayer) botBuy(game, a);
   game.bomb = { state: 'carried', carrier, x: carrier.x, y: carrier.y, level: carrier.level || 0, timer: TIMING.bomb, plantT: 0, defuseProgress: 0, site: null, beepT: 0, defuser: null };
@@ -130,6 +131,11 @@ export function updateRound(game, dt) {
     game.stateT -= dt;
     updateBomb(game, dt);
     checkWin(game);
+    return;
+  }
+  if (game.state === 'roundover') {
+    game.stateT -= dt;
+    if (game.stateT <= 0) endRound(game, game.roundWinner, game.roundReasonKey);
     return;
   }
   if (game.state === 'roundend') {
@@ -201,7 +207,8 @@ function updateBomb(game, dt) {
   } else if (b.state === 'planted') {
     b.timer -= dt; b.beepT -= dt;
     if (b.beepT <= 0) { game.audio.beep(b.timer < 10); b.beepT = Math.max(0.12, b.timer / TIMING.bomb * 0.9); }
-    const defuser = game.actors.find(a => a.team === TEAM.CT && a.alive && a.defusing && (a.level || 0) === (b.level || 0) && dist(a.x, a.y, b.x, b.y) < 16);
+    const cand = a => a.team === TEAM.CT && a.alive && a.defusing && (a.level || 0) === (b.level || 0) && dist(a.x, a.y, b.x, b.y) < 16;
+    const defuser = (b.defuser && cand(b.defuser)) ? b.defuser : (game.actors.find(cand) || null);
     b.defuser = defuser || null;
     if (defuser) {
       const need = defuser.kit ? TIMING.defuseKit : TIMING.defuse;
@@ -216,16 +223,26 @@ function checkWin(game) {
   const ctAlive = game.actors.some(a => a.team === TEAM.CT && a.alive);
   const tAlive = game.actors.some(a => a.team === TEAM.T && a.alive);
   const b = game.bomb;
-  if (b.state === 'exploded') return endRound(game, TEAM.T, 'bomb');
-  if (b.state === 'defused') return endRound(game, TEAM.CT, 'defuse');
-  if (!ctAlive) return endRound(game, TEAM.T, 'elim');
-  if (!tAlive && b.state !== 'planted') return endRound(game, TEAM.CT, 'elim');
-  if (game.stateT <= 0 && b.state !== 'planted') return endRound(game, TEAM.CT, 'time');
+  if (b.state === 'exploded') return lockRound(game, TEAM.T, 'bomb');
+  if (b.state === 'defused') return lockRound(game, TEAM.CT, 'defuse');
+  if (!ctAlive) return lockRound(game, TEAM.T, 'elim');
+  if (!tAlive && b.state !== 'planted') return lockRound(game, TEAM.CT, 'elim');
+  if (game.stateT <= 0 && b.state !== 'planted') return lockRound(game, TEAM.CT, 'time');
+}
+
+// 胜负已定但保留 5 秒自由行动收尾（捡枪/缴枪），期间不下包不拆包、结果不再改变
+function lockRound(game, winner, reason) {
+  if (game.state !== 'live') return;
+  game.state = 'roundover'; game.stateT = TIMING.over;
+  game.roundWinner = winner; game.roundReasonKey = reason;
+  game.roundReason = REASON_TEXT[reason] || reason;
+  game.addMsg(`${winner} 获胜 · ${game.roundReason} · ${TIMING.over} 秒收尾`);
+  if (winner === game.playerSide) game.audio.win(); else game.audio.lose();
 }
 
 const REASON_TEXT = { bomb: '炸弹引爆', defuse: '炸弹拆除', elim: '全灭对方', time: '时间耗尽' };
 export function endRound(game, winner, reason) {
-  if (game.state !== 'live') return;
+  if (game.state !== 'roundover') return;
   game.state = 'roundend'; game.stateT = TIMING.roundEnd;
   game.roundReason = REASON_TEXT[reason] || reason; game.roundWinner = winner;
   let mvp = null, best = 0;
@@ -240,6 +257,5 @@ export function endRound(game, winner, reason) {
   game.lossTier[loser] = Math.min(4, game.lossTier[loser] + 1);
   game.lossTier[winner] = Math.max(0, game.lossTier[winner] - 1);
   for (const a of game.actors) a.money = Math.min(ECON.max, a.money + (a.team === winner ? winReward : lossReward));
-  if (winner === game.playerSide) game.audio.win(); else game.audio.lose();
   game.addMsg(`${winner} 获胜 · ${game.roundReason}`);
 }

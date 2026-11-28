@@ -91,6 +91,7 @@ export function switchSlot(actor, slot) {
   if (slot === 'primary' && !actor.primary) return;
   if (slot === 'zeus' && !actor.zeus) return;
   if (slot === 'knife' && !actor.knife) return;
+  if (slot === 'nade' && !Object.values(actor.nades).some(v => v > 0)) return;
   if (actor.slot !== slot) { actor.slot = slot; actor.reloadT = 0; actor._reloading = null; actor.fireCd = Math.max(actor.fireCd, 0.25); }
 }
 
