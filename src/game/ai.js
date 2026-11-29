@@ -50,12 +50,14 @@ function routeTo(game, bot, tx, ty, tl) {
 
 function visibleEnemy(game, bot) {
   let best = null, bd = BOT.sight;
+  // 受击警觉 1.5s 内全向感知（被打背后会转身还击）
+  const halfFov = bot.alertT > 0 ? Math.PI : BOT.fov / 2;
   for (const a of game.actors) {
     if (!a.alive || a.team === bot.team) continue;
     const d = dist(bot.x, bot.y, a.x, a.y);
     if (d >= bd) continue;
     // 视野锥：只看得见朝向 ±fov/2 内的目标；但 44px 内的贴身目标无视锥角（个人空间）
-    if (d > 44 && angleDiff(bot.angle, angleTo(bot.x, bot.y, a.x, a.y)) > BOT.fov / 2) continue;
+    if (d > 44 && angleDiff(bot.angle, angleTo(bot.x, bot.y, a.x, a.y)) > halfFov) continue;
     if (game.losBetween(bot, a)) { bd = d; best = a; }
   }
   return best;
@@ -216,6 +218,7 @@ export function updateBot(game, bot, dt) {
   if (!bot.alive || !bot.brain) return;
   const b = bot.brain;
   b.repathT -= dt; b.reactT -= dt;
+  if (bot.alertT > 0) bot.alertT -= dt;
   b.burstT -= dt;
   if (b.burstT <= 0) { b.burstOn = !b.burstOn; b.burstT = b.burstOn ? rand(0.45, 0.8) : rand(0.25, 0.5); }
   bot.planting = false; bot.defusing = false;
@@ -376,12 +379,12 @@ export function updateBot(game, bot, dt) {
       if (dist(bot.x, bot.y, b.hold.x, b.hold.y) > 3) moveAlongPath(game, bot, { x: b.hold.x, y: b.hold.y, level: bot.level || 0 }, dt);
       else {
         bot.moving = false;
-        bot.angle = angleLerp(bot.angle, b.faceAngle + Math.sin(game.time * 0.7 + bot.id) * 0.45, Math.min(1, dt * 4));
+        bot.angle = angleLerp(bot.angle, b.faceAngle + Math.sin(game.time * 0.9 + bot.id) * 0.7, Math.min(1, dt * 4));
       }
     } else if (bot.team === TEAM.T && game.bomb.state === 'carried' && b.role !== 'carrier' && (holding || atSpot)) {
       b.holdT -= dt;
-      if (b.holdT <= 0 || !b.hold) { b.holdT = rand(1.5, 3); b.hold = holdSpot(game, bot, target, 0); }
-      moveAlongPath(game, bot, { x: b.hold.x, y: b.hold.y, level: 0 }, dt);
+      if (b.holdT <= 0 || !b.hold) { b.holdT = rand(1.5, 3); b.hold = holdSpot(game, bot, target, bot.level || 0); }
+      moveAlongPath(game, bot, { x: b.hold.x, y: b.hold.y, level: bot.level || 0 }, dt);
     } else {
       if (dist(bot.x, bot.y, target.x, target.y) > 80) b.hold = null;
       moveAlongPath(game, bot, target, dt);

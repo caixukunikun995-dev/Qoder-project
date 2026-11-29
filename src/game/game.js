@@ -191,6 +191,7 @@ export class Game {
     const died = target.takeDamage(dmg, head);
     const dealt = hp0 - target.hp;
     if (from) { from.dmgDealt += dealt; from.roundDmg += dealt; if (head && died) from.headshots++; }
+    if (from && !target.isPlayer && target.alive) target.alertT = 1.5;
     if (from && from.isPlayer && dealt > 0) {
       this.hitmark = { t: this.time, head, kill: died };
       this.effects.push({ type: 'dmg', x: target.x, y: target.y, level: target.level || 0, life: 0.8, max: 0.8, val: Math.round(dealt), kill: died, head, money: died ? kill : 0 });
