@@ -21,8 +21,10 @@ export class Actor {
     this.nades = { flash: 0, smoke: 0, he: 0, fire: 0, decoy: 0 };
     this.fireCd = 0; this.reloadT = 0; this._reloading = null; this.recoil = 0; this.muzzleT = 0;
     this.knifeAnim = 0;
+    this.alertT = 0;
     this.heat = 0; this.scoping = false; this.scopeT = 0;
     this.moveX = 0; this.moveY = 0; this.moving = false; this.walking = false;
+    this.crouching = false; this.stillT = 0;
     this.footT = 0; this.flash = 0; this.blind = 0; this.deadT = 0;
     this.brain = null;
     this.kills = 0; this.deaths = 0; this.roundKills = 0;
@@ -49,8 +51,10 @@ export class Actor {
     this.hp = this.maxHp; this.alive = true; this.blind = 0;
     this.fireCd = 0; this.reloadT = 0; this._reloading = null; this.recoil = 0; this.flash = 0; this.muzzleT = 0;
     this.knifeAnim = 0;
+    this.alertT = 0;
     this.heat = 0; this.scoping = false; this.scopeT = 0;
     this.moveX = this.moveY = 0; this.planting = false; this.defusing = false;
+    this.crouching = false; this.stillT = 0;
     this.level = 0; this.stairCd = 0;
     this.mzW = null; this.mzS = null;
     this.roundDmg = 0;

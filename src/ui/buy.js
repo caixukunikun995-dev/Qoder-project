@@ -99,12 +99,16 @@ function icon(g, cell, x, y) {
   else { g.rect(x + 2, y + 5, 13, 4, b); g.rect(x + 7, y + 8, 3, 6, b); g.rect(x + 1, y + 4, 3, 6, b); g.rect(x + 14, y + 6, 3, 2, b); }
 }
 
+export function buyAutoBtn() { return { x: 6, y: VIEW_H - 28, w: 92, h: 14 }; }
+
 export function drawBuy(g, game) {
   g.rect(0, 0, VIEW_W, VIEW_H, COLORS.buyBg);
   const p = game.player;
   g.text(`$${p.money}`, 6, 4, { color: COLORS.buyBlue, size: 10, bold: true });
   g.text(`剩余购买时间 ${Math.max(0, Math.ceil(game.stateT))}s`, VIEW_W / 2, 4, { align: 'center', color: COLORS.text, size: 9, font: CJK });
   g.text(`下回合连败补偿 $${1400 + 500 * (game.lossTier ? game.lossTier[game.playerSide] : 0)}`, VIEW_W - 6, 4, { align: 'right', color: COLORS.dim, size: 7, font: CJK });
+  const eco = p.money < 1100 ? ['经济局 · 建议存钱', COLORS.money] : p.money < 1800 ? ['半起局 · 手枪+甲', COLORS.player] : p.money < 3500 ? ['强起局 · 冲锋/步枪', COLORS.text] : ['满买局', COLORS.good];
+  g.text(eco[0], 6, 16, { color: eco[1], size: 7, font: CJK });
   const mx = game.input.mouse.x, my = game.input.mouse.y;
   const img = game.buyPix && game.buyPix[game.playerSide];
   if (img) {
@@ -134,6 +138,11 @@ export function drawBuy(g, game) {
       if (cell.kind === 'nade' && p.nades[cell.id] > 0) g.text(`x${p.nades[cell.id]}`, cell.x + cell.w - 4, cell.y + 5, { align: 'right', color: COLORS.good, size: 6 });
     }
   }
+  const ab = buyAutoBtn();
+  const ah = mx >= ab.x && mx <= ab.x + ab.w && my >= ab.y && my <= ab.y + ab.h;
+  g.rect(ab.x, ab.y, ab.w, ab.h, ah ? 'rgba(255,255,255,0.16)' : COLORS.panel);
+  g.stroke(ab.x, ab.y, ab.w, ab.h, ah ? COLORS.buyBlue : COLORS.panelLine);
+  g.text('一键推荐 (T)', ab.x + ab.w / 2, ab.y + ab.h / 2, { align: 'center', baseline: 'middle', color: COLORS.text, size: 7, font: CJK });
   g.text('点击购买 · B 关闭 · Enter 开始回合 · 1/2/3 切枪 · G 投掷 H 切换投掷物', VIEW_W / 2, VIEW_H - 10, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
 }
 function isOwned(game, cell) {
@@ -143,6 +152,8 @@ function isOwned(game, cell) {
   return false;
 }
 export function buyHitTest(game, mx, my) {
+  const ab = buyAutoBtn();
+  if (mx >= ab.x && mx <= ab.x + ab.w && my >= ab.y && my <= ab.y + ab.h) return { kind: 'auto' };
   for (const c of buyLayout(game)) if (mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h) return c;
   return null;
 }

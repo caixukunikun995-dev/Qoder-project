@@ -1,6 +1,6 @@
-import { TEAM, TEAM_SIZE, TIMING, ECON, OT, WEAPONS, GEAR, BOT, weaponsFor } from '../config.js';
+import { TEAM, TEAM_SIZE, TIMING, ECON, OT, WEAPONS, GEAR, NADES, BOT, weaponsFor, SKIN_POOL, SKINS } from '../config.js';
 import { choice, dist, rand } from '../engine/math.js';
-import { buyWeapon, buyGear } from './weapons.js';
+import { buyWeapon, buyGear, buyNade } from './weapons.js';
 
 export function startMatch(game) {
   game.scores = { CT: 0, T: 0 };
@@ -49,13 +49,19 @@ function assignRoles(game) {
   const altCount = tactic === 'split' ? Math.max(1, Math.floor(bots.length / 2)) : tactic === 'lurk' ? 1 : 0;
   const nonCarrier = bots.filter(a => a !== carrier);
   const altSet = new Set(nonCarrier.slice(nonCarrier.length - altCount));
-  const mk = (role, site) => ({ role, site, path: [], pathI: 0, repathT: 0, reactT: BOT.reaction, lastTarget: { x: 0, y: 0 }, strafeT: 0, strafeDir: 1, haste: false, hasteT: 0, waitT: 0, holdT: 0, hold: null, faceAngle: null, burstT: 0, burstOn: true, invT: 0, inv: null, upper: false, pathLevel: 0, dodgeT: 0, dodgeCd: 0, dodgeX: 0, dodgeY: 0 });
+  const mk = (role, site) => ({ role, site, path: [], pathI: 0, repathT: 0, reactT: BOT.reaction, lastTarget: { x: 0, y: 0 }, strafeT: 0, strafeDir: 1, haste: false, hasteT: 0, waitT: 0, holdT: 0, hold: null, faceAngle: null, burstT: 0, burstOn: true, invT: 0, inv: null, upper: false, upperT: false, upT: 0, pathLevel: 0, dodgeT: 0, dodgeCd: 0, dodgeX: 0, dodgeY: 0, nadeCd: 4 });
   for (const a of bots) {
     const isAlt = altSet.has(a);
     const role = a === carrier ? 'carrier' : (tactic === 'lurk' && isAlt ? 'lurk' : 'push');
     a.brain = mk(role, isAlt ? alt : main);
     a.brain.lastTarget = { x: a.x, y: a.y };
     if (role === 'lurk') a.brain.waitT = rand(4, 9);
+  }
+  // 主攻点有二楼房间时，派一名 T 走二楼路线（先压房间，携包者接近点后再跳下会合）
+  const mainRoom = game.map.upper.find(u => u.site === main);
+  if (mainRoom && bots.length >= 3) {
+    const cand = bots.find(a => a !== carrier && !altSet.has(a)) || bots.find(a => a !== carrier);
+    if (cand) cand.brain.upperT = true;
   }
   game.tPlan = { tactic, main, alt, rotated: false, lastBucket: -1 };
   const cts = game.actors.filter(a => a.team === TEAM.CT && !a.isPlayer);
@@ -82,6 +88,10 @@ function botBuy(game, a) {
   if (a.money >= GEAR.helmet.price && Math.random() < 0.6) buyGear(a, 'helmet');
   else if (a.money >= GEAR.kevlar.price) buyGear(a, 'kevlar');
   if (a.team === TEAM.CT && a.money >= GEAR.kit.price && Math.random() < 0.5) buyGear(a, 'kit');
+  if (a.money >= NADES.flash.price && (a.nades.flash || 0) === 0 && Math.random() < 0.7) buyNade(a, 'flash');
+  if (a.money >= NADES.smoke.price && (a.nades.smoke || 0) === 0 && Math.random() < 0.5) buyNade(a, 'smoke');
+  const firePrice = a.team === TEAM.T ? NADES.fire.priceT : NADES.fire.priceCT;
+  if (a.money >= firePrice && (a.nades.fire || 0) === 0 && Math.random() < 0.4) buyNade(a, 'fire');
 }
 
 export function startRound(game, pistol = false) {
@@ -176,10 +186,22 @@ export function declineOT(game) { endMatch(game, null); }
 function endMatch(game, winner) {
   game.state = 'matchend'; game.matchWinner = winner;
   const p = game.player;
+  const sc = p.kills * 100 + Math.round(p.dmgDealt * 0.5) + p.headshots * 50 + (winner === game.playerSide ? 300 : 0);
+  game.lastRating = { grade: sc >= 1200 ? 'S' : sc >= 900 ? 'A' : sc >= 600 ? 'B' : 'C', score: sc };
+  game.skinDrop = null;
+  if (Math.random() < 0.75) {
+    const pool = SKIN_POOL.filter(s => !game.skins.owned.includes(s));
+    if (pool.length) {
+      const got = pool[Math.floor(Math.random() * pool.length)];
+      game.skins.owned.push(got); game.saveSkins(); game.skinDrop = got;
+      game.dropAnim = 0; game.dropSnd = false;
+    }
+  }
   try {
     const b = JSON.parse(localStorage.getItem('csrush_best') || 'null') || { matches: 0, wins: 0, bestKills: 0, bestDmg: 0 };
     b.matches++; if (winner === game.playerSide) b.wins++;
     b.bestKills = Math.max(b.bestKills, p.kills); b.bestDmg = Math.max(b.bestDmg, Math.round(p.dmgDealt));
+    b.bestScore = Math.max(b.bestScore || 0, sc);
     localStorage.setItem('csrush_best', JSON.stringify(b));
     game.best = b;
   } catch {}

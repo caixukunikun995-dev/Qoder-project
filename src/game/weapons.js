@@ -1,4 +1,4 @@
-import { WEAPONS, GEAR, NADES, TEAM, BOT, SPREAD, spreadCat, NADE_THROW, KNIFE } from '../config.js';
+import { WEAPONS, GEAR, NADES, TEAM, BOT, SPREAD, spreadCat, NADE_THROW, KNIFE, weaponsFor } from '../config.js';
 import { rand, dist, angleTo } from '../engine/math.js';
 import { Bullet } from '../entities/bullet.js';
 
@@ -14,9 +14,21 @@ export function tryFire(game, actor, angle) {
   actor.muzzleT = 0.06;
   const cat = spreadCat(def);
   const dyn = actor.isPlayer && !game.settings.spread ? 0 : 1;
-  const spread = actor.isPlayer
-    ? def.spread * 0.25 + (actor.moving ? SPREAD.move[cat] * (actor.walking ? 0.5 : 1) : 0) * dyn + actor.heat * dyn + actor.recoil * 0.6 * dyn + (actor.blind > 0 ? 0.25 : 0)
-    : def.spread + (actor.moving ? 0.08 : 0) + actor.recoil + (actor.blind > 0 ? 0.25 : 0);
+  let patOff = 0; let spread;
+  if (actor.isPlayer) {
+    // 固定弹道图案：连射按序偏移可背板；蹲下收紧、移动放大、急停后 0.35s 内残余惩罚渐消
+    actor._patIdx = game.time - (actor._patT === undefined ? 99 : actor._patT) < 1.0 ? (actor._patIdx || 0) + 1 : 0;
+    actor._patT = game.time;
+    const P = SPREAD.pattern[cat] || SPREAD.pattern.rifle;
+    const crouchMul = actor.crouching ? 0.6 : 1;
+    const still = Math.min(1, (actor.stillT || 0) / 0.35);
+    const moveMul = actor.moving ? 1.7 : 1 + (1 - still) * 0.7;
+    patOff = P[actor._patIdx % P.length] * (0.4 + rs * 0.6) * crouchMul * moveMul;
+    game.lastPatOff = patOff;
+    spread = (def.spread * 0.25 + SPREAD.move[cat] * (1 - still) * 0.6 * dyn + actor.heat * dyn * crouchMul + actor.recoil * 0.3 * dyn + (actor.blind > 0 ? 0.25 : 0)) * (actor.crouching ? 0.75 : 1);
+  } else {
+    spread = def.spread + (actor.moving ? 0.08 : 0) + actor.recoil + (actor.blind > 0 ? 0.25 : 0);
+  }
   actor.heat = Math.min(actor.heat + SPREAD.heatPerShot[cat], SPREAD.heatMax[cat]);
   game.lastShot = { x: actor.x, y: actor.y, team: actor.team, level: actor.level || 0, t: game.time };
   const mz = actor.mzW;
@@ -25,13 +37,19 @@ export function tryFire(game, actor, angle) {
   const bdef = actor.isPlayer ? def : { ...def, dmg: def.dmg * BOT.dmgMul };
   const pellets = def.pellets || 1;
   for (let i = 0; i < pellets; i++) {
-    const a = angle + rand(-spread, spread);
+    const a = angle + patOff + rand(-spread, spread);
     game.bullets.push(new Bullet(bx, by, a, bdef, actor));
   }
   game.audio.shot(def.cat === 'rifle' && def.delay > 1 ? 'sniper' : def.cat === 'rifle' ? 'rifle' : def.cat === 'mid' ? 'smg' : 'pistol');
   game.muzzle(actor, angle);
   game.casing(actor, angle);
   game.muzzleSmoke(actor, angle);
+  if (actor.isPlayer && game.skinFor) {
+    const sk = game.skinFor(def.id);
+    if (sk && sk.fx === 'flame') { game.ember(bx, by); game.ember(bx, by); }
+    else if (sk && sk.fx === 'frost') game._spawnP(bx, by, rand(-16, 16), rand(-16, 16), 0.3, 'spark', 1, 'rgba(191,230,255,0.85)');
+    else if (sk && sk.fx === 'neon') game.spark(bx, by);
+  }
   if (w.mag === 0) startReload(actor);
   return true;
 }
@@ -63,7 +81,8 @@ function fireKnife(game, actor, def, angle) {
   const spx = mz ? mz[0] : actor.x + Math.cos(angle) * (actor.radius + 3);
   const spy = mz ? mz[1] : actor.y + Math.sin(angle) * (actor.radius + 3);
   game.audio.slash();
-  game.effects.push({ type: 'slash', x: spx, y: spy, angle, life: 0.18, max: 0.18, level: actor.level || 0 });
+  const ks = actor.isPlayer && game.skinFor ? game.skinFor('knife') : null;
+  game.effects.push({ type: 'slash', x: spx, y: spy, angle, life: 0.18, max: 0.18, level: actor.level || 0, col: ks && ks.shot ? ks.shot : null, fx: ks ? ks.fx : null });
   for (const a of game.actors) {
     if (!a.alive || a.team === actor.team || a === actor) continue;
     if ((a.level || 0) !== (actor.level || 0) && !game.map.crossOverlook(actor, a)) continue;
@@ -135,6 +154,31 @@ export function buyNade(actor, id) {
   const p = nadePrice(actor, id);
   if (actor.money < p) return false;
   actor.money -= p; actor.nades[id] = (actor.nades[id] || 0) + 1; return true;
+}
+
+// 一键推荐购买：按经济档位给出 步枪>冲锋>沙鹰、甲、拆弹器、闪光 的优先级清单
+export function buyPlan(game, actor) {
+  const plan = []; let m = actor.money;
+  if (m < 1100) return { tag: 'eco', plan };
+  const hasRifle = actor.primary && WEAPONS[actor.primary.id].cat === 'rifle';
+  if (!hasRifle) {
+    if (m >= 2600) {
+      const best = weaponsFor(actor.team, 'rifle').filter(w => w.delay < 1 && w.price <= m).sort((a, b) => b.dmg - a.dmg)[0];
+      if (best) { plan.push({ kind: 'weapon', id: best.id }); m -= best.price; }
+    } else if (m >= 1300) {
+      const smg = weaponsFor(actor.team, 'mid').filter(w => w.auto && w.price <= m).sort((a, b) => b.price - a.price)[0];
+      if (smg) { plan.push({ kind: 'weapon', id: smg.id }); m -= smg.price; }
+    } else if (m >= WEAPONS.deagle.price && actor.secondary.id !== 'deagle') {
+      plan.push({ kind: 'weapon', id: 'deagle' }); m -= WEAPONS.deagle.price;
+    }
+  }
+  if (actor.armor < 100) {
+    if (m >= GEAR.helmet.price) { plan.push({ kind: 'gear', id: 'helmet' }); m -= GEAR.helmet.price; }
+    else if (m >= GEAR.kevlar.price) { plan.push({ kind: 'gear', id: 'kevlar' }); m -= GEAR.kevlar.price; }
+  }
+  if (actor.team === TEAM.CT && m >= GEAR.kit.price && !actor.kit) { plan.push({ kind: 'gear', id: 'kit' }); m -= GEAR.kit.price; }
+  if (m >= 300 && (actor.nades.flash || 0) === 0) { plan.push({ kind: 'nade', id: 'flash' }); m -= NADES.flash.price; }
+  return { tag: actor.money >= 3500 ? 'full' : 'force', plan };
 }
 export function makeNade(actor, type, angle, charge) {
   const T = NADE_THROW;

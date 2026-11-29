@@ -108,17 +108,32 @@ export const BOT = {
   radius: 6, hp: 100, speed: 62,
   reaction: 0.55, aimError: 0.16, sight: 175, fireRange: 155,
   dmgMul: 0.6, fireMul: 1.45,
-  fov: 2.4, dodge: 0.4,
+  fov: 2.4, dodge: 0.55,
 };
 
 export const DIFFICULTIES = {
-  easy: { label: '简单', desc: '机器人枪马、反应慢、伤害低，适合练图', bot: { speed: 54, reaction: 0.85, aimError: 0.28, sight: 140, fireRange: 130, dmgMul: 0.42, fireMul: 1.8, fov: 1.9, dodge: 0.12 } },
-  normal: { label: '普通', desc: '默认强度：熟悉地图与节奏后再挑战更高', bot: { speed: 62, reaction: 0.55, aimError: 0.16, sight: 175, fireRange: 155, dmgMul: 0.6, fireMul: 1.45, fov: 2.4, dodge: 0.4 } },
-  hard: { label: '困难', desc: '机器人枪准、反应快、伤害高，正面刚枪吃亏', bot: { speed: 70, reaction: 0.35, aimError: 0.10, sight: 210, fireRange: 185, dmgMul: 0.85, fireMul: 1.15, fov: 2.9, dodge: 0.75 } },
+  easy: { label: '简单', desc: '机器人枪马、反应慢、伤害低，适合练图', bot: { speed: 54, reaction: 0.85, aimError: 0.28, sight: 140, fireRange: 130, dmgMul: 0.42, fireMul: 1.8, fov: 1.9, dodge: 0.2 } },
+  normal: { label: '普通', desc: '默认强度：熟悉地图与节奏后再挑战更高', bot: { speed: 62, reaction: 0.55, aimError: 0.16, sight: 175, fireRange: 155, dmgMul: 0.6, fireMul: 1.45, fov: 2.4, dodge: 0.55 } },
+  hard: { label: '困难', desc: '机器人枪准、反应快、伤害高，正面刚枪吃亏', bot: { speed: 70, reaction: 0.35, aimError: 0.10, sight: 210, fireRange: 185, dmgMul: 0.85, fireMul: 1.15, fov: 2.9, dodge: 0.85 } },
 };
 
 export const defaultPistol = (side) => (side === TEAM.T ? 'glock' : 'usp');
 export const weaponsFor = (side, cat) => Object.values(WEAPONS).filter(w => w.cat === cat && (w.side === 'both' || w.side === side));
+
+// 皮肤系统：pal 覆盖枪铁四色，fx 决定弹道/枪口/刀光特效；赛后随机掉落，皮肤背包一键换装
+export const SKINS = {
+  gold:  { name: '黄金涂层', rarity: '传奇', rarCol: '#e8c060', pal: { metal: '#c9a050', hi: '#f0d070', dk: '#8a6a30', wood: '#d8b060' }, fx: 'gold', shot: '#ffd880' },
+  neon:  { name: '霓虹脉冲', rarity: '史诗', rarCol: '#b06adf', pal: { metal: '#2a2f4a', hi: '#6a7adf', dk: '#141830', wood: '#3a4a8a' }, fx: 'neon', shot: '#8f9bff' },
+  ember: { name: '熔岩余烬', rarity: '稀有', rarCol: '#e07a3a', pal: { metal: '#4a2820', hi: '#c05a30', dk: '#2a1410', wood: '#8a4a2a' }, fx: 'flame', shot: '#ff9a50' },
+  frost: { name: '极地寒霜', rarity: '稀有', rarCol: '#7fc4e8', pal: { metal: '#7a90a6', hi: '#cfe2f0', dk: '#42586c', wood: '#a0b8cc' }, fx: 'frost', shot: '#bfe6ff' },
+  camo:  { name: '丛林数码', rarity: '军规', rarCol: '#4a9edb', pal: { metal: '#3a4a30', hi: '#5a6a48', dk: '#20281c', wood: '#4a5a3a' }, fx: 'none', shot: null },
+};
+export const SKIN_POOL = ['gold', 'neon', 'ember', 'frost', 'camo'];
+export const SKIN_WEAPONS = [
+  { id: 'knife', name: '军刀' }, { id: 'ak47', name: 'AK-47' }, { id: 'm4a4', name: 'M4A4' }, { id: 'm4a1s', name: 'M4A1S' },
+  { id: 'awp', name: 'AWP' }, { id: 'deagle', name: '沙漠之鹰' }, { id: 'usp', name: 'USP' }, { id: 'glock', name: '格洛克' },
+  { id: 'mp5', name: 'MP5-SD' }, { id: 'galil', name: '加利尔' },
+];
 
 // 散射模型：spread = 基础 + 移动项 + 连射热量项（叠加）。
 // 系数按「跑打+满热量时可靠命中距离」标定：pistol≈7格 / mid≈4格 / rifle·sniper≈2格（1格=TILE）。
@@ -128,6 +143,15 @@ export const SPREAD = {
   heatMax:   { pistol: 0.024, mid: 0.042, rifle: 0.090, sniper: 0.097, shotgun: 0, gear: 0.020 },
   heatPerShot:{ pistol: 0.004, mid: 0.012, rifle: 0.030, sniper: 0.050, shotgun: 0, gear: 0.010 },
   heatDecay: { pistol: 0.060, mid: 0.100, rifle: 0.120, sniper: 0.100, shotgun: 0, gear: 0.060 },
+  // 玩家固定压枪图案（弧度，按序循环）：前几发大跳、随后左右漂移收敛，可背板练习
+  pattern: {
+    rifle:  [0, 0.013, -0.010, 0.018, -0.015, 0.022, -0.019, 0.026, -0.023, 0.029, -0.026, 0.031],
+    pistol: [0, 0.007, -0.005, 0.009, -0.007, 0.010],
+    mid:    [0, 0.010, -0.008, 0.013, -0.010, 0.015, -0.012],
+    shotgun:[0, 0.022, -0.016],
+    sniper: [0],
+    gear:   [0],
+  },
 };
 export const isSniper = (def) => def.id === 'awp' || def.id === 'ssg08';
 
