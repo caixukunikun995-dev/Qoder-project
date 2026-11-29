@@ -104,4 +104,55 @@ export function drawHUD(g, game) {
   }
 
   if (!p.alive && game.state === 'live') g.text('观战中', VIEW_W / 2, VIEW_H - 40, { align: 'center', color: COLORS.dim, size: 8, font: CJK });
+  if (game.input.touchEnabled && game.state === 'live') drawTouchUI(g, game);
+  else if (game.input.touchEnabled && game.state === 'buy') drawTouchBuy(g, game);
+  else if (game.input.touchEnabled) game.input.touchBtns = [];
+}
+
+function drawTouchBuy(g, game) {
+  const inp = game.input;
+  const B = [];
+  const q = g.ctx;
+  q.globalAlpha = 0.7;
+  const small = (label, code, x, y) => {
+    B.push({ code, x, y, w: 30, h: 18 });
+    g.rect(x, y, 30, 18, 'rgba(255,255,255,0.10)');
+    g.stroke(x, y, 30, 18, 'rgba(255,255,255,0.4)');
+    g.text(label, x + 15, y + 9, { align: 'center', baseline: 'middle', color: 'rgba(242,234,216,0.9)', size: 7, font: CJK });
+  };
+  small('关B', 'KeyB', VIEW_W - 66, 4);
+  small('T荐', 'KeyT', VIEW_W - 34, 4);
+  q.globalAlpha = 1;
+  inp.touchBtns = B;
+}
+
+function drawTouchUI(g, game) {
+  const inp = game.input;
+  const B = [];
+  const q = g.ctx;
+  q.globalAlpha = 0.55;
+  const sx = inp.stick.on ? inp.stick.ax : 58, sy = inp.stick.on ? inp.stick.ay : VIEW_H - 56;
+  g.circle(sx, sy, 22, 'rgba(255,255,255,0.06)');
+  g.ring(sx, sy, 22, 'rgba(255,255,255,0.30)', 1);
+  g.circle(sx + inp.stick.dx * 16, sy + inp.stick.dy * 16, 9, 'rgba(255,255,255,0.28)');
+  B.push({ code: 'TFire', x: VIEW_W - 66, y: VIEW_H - 78, w: 52, h: 52, act: 'fire' });
+  g.circle(VIEW_W - 40, VIEW_H - 52, 26, 'rgba(224,90,90,0.22)');
+  g.ring(VIEW_W - 40, VIEW_H - 52, 26, 'rgba(255,140,120,0.6)', 1.5);
+  g.text('火', VIEW_W - 40, VIEW_H - 58, { align: 'center', color: 'rgba(255,220,210,0.9)', size: 10, font: CJK });
+  const small = (label, code, x, y) => {
+    B.push({ code, x, y, w: 26, h: 20 });
+    g.rect(x, y, 26, 20, 'rgba(255,255,255,0.08)');
+    g.stroke(x, y, 26, 20, 'rgba(255,255,255,0.35)');
+    g.text(label, x + 13, y + 10, { align: 'center', baseline: 'middle', color: 'rgba(242,234,216,0.85)', size: 7, font: CJK });
+  };
+  small('R', 'KeyR', VIEW_W - 116, VIEW_H - 44);
+  small('1', 'Digit1', VIEW_W - 146, VIEW_H - 44);
+  small('2', 'Digit2', VIEW_W - 176, VIEW_H - 44);
+  small('刀', 'Digit4', VIEW_W - 206, VIEW_H - 44);
+  small('蹲', 'KeyC', VIEW_W - 116, VIEW_H - 110);
+  small('雷', 'KeyG', VIEW_W - 72, VIEW_H - 110);
+  small('E', 'KeyE', VIEW_W - 40, VIEW_H - 110);
+  if (game.state === 'buy') { small('买', 'KeyB', VIEW_W - 148, VIEW_H - 110); small('T', 'KeyT', VIEW_W - 184, VIEW_H - 110); }
+  q.globalAlpha = 1;
+  inp.touchBtns = B;
 }

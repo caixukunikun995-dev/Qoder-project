@@ -1,7 +1,7 @@
-import { TEAM, BOT, TILE, TIMING } from '../config.js';
+import { TEAM, BOT, TILE, TIMING, PLAYER } from '../config.js';
 import { dist, norm, angleTo, angleLerp, angleDiff, rand, choice } from '../engine/math.js';
 import { moveActor } from '../engine/collision.js';
-import { tryFire, switchSlot } from './weapons.js';
+import { tryFire, switchSlot, throwNade } from './weapons.js';
 
 function findPath(map, sx, sy, tx, ty, level = 0) {
   const sc = map.nearestWalkable(Math.floor(sx / TILE), Math.floor(sy / TILE), level);
@@ -32,10 +32,12 @@ function routeTo(game, bot, tx, ty, tl) {
   const bl = bot.level || 0;
   const tag = (p, lv) => p.map(w => ({ x: w.x, y: w.y, lv }));
   if (bl === tl) return tag(findPath(game.map, bot.x, bot.y, tx, ty, bl), bl);
+  // 跨层楼梯选择：入口离自己近 + 出口离目标近，避免爬上与目标不同房间的楼梯后被困死
   let best = null, bd = Infinity;
   for (const s of game.map.stairs) {
-    const ex = bl === 0 ? s.down : s.up;
-    const d = dist(bot.x, bot.y, ex.x, ex.y);
+    const entry = bl === 0 ? { x: s.x + s.w / 2, y: s.y + s.h / 2 } : { x: s.x + s.w / 2, y: s.y + s.h / 2 };
+    const exit = bl === 0 ? s.up : s.down;
+    const d = dist(bot.x, bot.y, entry.x, entry.y) + dist(exit.x, exit.y, tx, ty);
     if (d < bd) { bd = d; best = s; }
   }
   if (!best) return [];
@@ -73,8 +75,22 @@ function incomingBullet(game, bot) {
     const cx = rx - vx * t, cy = ry - vy * t;
     if (Math.hypot(cx, cy) > bot.radius + 7) continue;
     const shooter = b.owner;
-    if (dist(bot.x, bot.y, shooter.x, shooter.y) > 44 && angleDiff(bot.angle, angleTo(bot.x, bot.y, shooter.x, shooter.y)) > BOT.fov / 2) continue;
+    if (dist(bot.x, bot.y, b.x, b.y) > 60 && dist(bot.x, bot.y, shooter.x, shooter.y) > 44 && angleDiff(bot.angle, angleTo(bot.x, bot.y, shooter.x, shooter.y)) > BOT.fov / 2) continue;
     return b;
+  }
+  return null;
+}
+
+// 手雷预判：1.4s 内将爆的敌方雷落点靠近我 → 逃离
+function incomingGrenade(game, bot) {
+  for (const n of game.grenades) {
+    if (n.dead || n.team === bot.team) continue;
+    if (n.type === 'smoke' || n.type === 'decoy') continue;
+    const tl = Math.max(0, n.fuse - n.life);
+    if (tl > 1.4) continue;
+    const lx = n.x + n.vx * tl * 0.55, ly = n.y + n.vy * tl * 0.55;
+    const r = n.type === 'he' ? 70 : n.type === 'flash' ? 110 : 55;
+    if (dist(bot.x, bot.y, lx, ly) < r) return { x: lx, y: ly };
   }
   return null;
 }
@@ -164,6 +180,10 @@ function objectiveTarget(game, bot) {
     if (best) return { x: best.x, y: best.y, level: best.level || 0 };
     return { x: bomb.x + ((bot.id * 29) % 5 - 2) * 14, y: bomb.y + ((bot.id * 41) % 5 - 2) * 14, level: bomb.level || 0 };
   }
+  if (bot.team === TEAM.T && b.upperT) {
+    const room = game.map.upper.find(u => u.site === b.site);
+    if (room) return { x: room.cx + ((bot.id * 37) % 5 - 2) * 6, y: room.cy + ((bot.id * 53) % 5 - 2) * 6, level: 1 };
+  }
   if (b.invT > 0 && b.inv && !(bot.team === TEAM.T && bomb.carrier === bot)) return { x: b.inv.x, y: b.inv.y, level: bot.level || 0 };
   if (bot.team === TEAM.CT && b.upper) {
     const room = game.map.upper.find(u => u.site === b.site);
@@ -213,6 +233,15 @@ export function updateBot(game, bot, dt) {
     b.haste = false;
     evalRotation(game);
     if (b.waitT > 0) b.waitT -= dt;
+    // 携包者逼近包点或已下包：二楼 T 跳下楼会合
+    if (b.upperT) {
+      b.upT += dt;
+      const c = game.bomb.carrier;
+      const s = game.map.sites[b.site];
+      // 被压制 25 秒仍上不去：放弃绕后，改走一楼主攻（避免长期被钉死）
+      if (b.upT > 25 && (bot.level || 0) === 0) b.upperT = false;
+      if (game.bomb.state === 'planted' || (c && c.alive && s && dist(c.x, c.y, s.cx, s.cy) < 80)) b.upperT = false;
+    }
   }
 
   // 枪声调查：同层近距离的新鲜敌方枪声 → 慢速摸向声源 4 秒
@@ -230,12 +259,51 @@ export function updateBot(game, bot, dt) {
   if (b.dodgeT <= 0 && b.dodgeCd <= 0 && bot.blind <= 0) {
     const ib = incomingBullet(game, bot);
     if (ib) {
-      b.dodgeCd = 0.9;
+      b.dodgeCd = 1.1;
       if (Math.random() < BOT.dodge) {
         const rx = bot.x - ib.x, ry = bot.y - ib.y;
         let px = -ib.dy, py = ib.dx;
         if (px * rx + py * ry < 0) { px = -px; py = -py; }
-        b.dodgeX = px; b.dodgeY = py; b.dodgeT = 0.32;
+        b.dodgeX = px; b.dodgeY = py; b.dodgeT = 0.34;
+      }
+    } else {
+      const ig = incomingGrenade(game, bot);
+      if (ig) {
+        b.dodgeCd = 2.5;
+        if (Math.random() < BOT.dodge) {
+          const [px, py] = norm(bot.x - ig.x, bot.y - ig.y);
+          b.dodgeX = px; b.dodgeY = py; b.dodgeT = 0.7;
+        }
+      }
+    }
+  }
+
+  // 道具战：T 攻点前闪、下包后火封拆包路线；CT 反清闪、封烟断枪线
+  if (b.nadeCd > 0) b.nadeCd -= dt;
+  if (b.nadeCd <= 0 && bot.blind <= 0 && !bot.planting && !bot.defusing) {
+    const site = game.map.sites[b.site];
+    const bomb = game.bomb;
+    if (bot.team === TEAM.T) {
+      if (bomb.state === 'carried' && site && dist(bot.x, bot.y, site.cx, site.cy) < 150 && (bot.nades.flash || 0) > 0
+        && game.actors.some(a => a.alive && a.team === TEAM.CT && dist(a.x, a.y, site.cx, site.cy) < 120)) {
+        throwNade(game, bot, 'flash', angleTo(bot.x, bot.y, site.cx, site.cy), 0.55); b.nadeCd = 12;
+      } else if (bomb.state === 'planted' && (bot.nades.fire || 0) > 0 && dist(bot.x, bot.y, bomb.x, bomb.y) < 130) {
+        const ct = game.actors.filter(a => a.alive && a.team === TEAM.CT).sort((x, y) => dist(x.x, x.y, bomb.x, bomb.y) - dist(y.x, y.y, bomb.x, bomb.y))[0];
+        if (ct && dist(ct.x, ct.y, bomb.x, bomb.y) < 150) {
+          const tx = bomb.x + (ct.x - bomb.x) * 0.5, ty = bomb.y + (ct.y - bomb.y) * 0.5;
+          throwNade(game, bot, 'fire', angleTo(bot.x, bot.y, tx, ty), 0.5); b.nadeCd = 14;
+        }
+      }
+    } else {
+      if (bomb.state === 'planted' && (bot.nades.smoke || 0) > 0 && dist(bot.x, bot.y, bomb.x, bomb.y) < 170) {
+        const t = game.actors.filter(a => a.alive && a.team === TEAM.T).sort((x, y) => dist(x.x, x.y, bomb.x, bomb.y) - dist(y.x, y.y, bomb.x, bomb.y))[0];
+        if (t && dist(t.x, t.y, bomb.x, bomb.y) < 160) {
+          const tx = bomb.x + (t.x - bomb.x) * 0.6, ty = bomb.y + (t.y - bomb.y) * 0.6;
+          throwNade(game, bot, 'smoke', angleTo(bot.x, bot.y, tx, ty), 0.55); b.nadeCd = 16;
+        }
+      } else if (bomb.state === 'carried' && site && (bot.nades.flash || 0) > 0 && dist(bot.x, bot.y, site.cx, site.cy) < 140
+        && game.actors.some(a => a.alive && a.team === TEAM.T && dist(a.x, a.y, site.cx, site.cy) < 110)) {
+        throwNade(game, bot, 'flash', angleTo(bot.x, bot.y, site.cx, site.cy), 0.55); b.nadeCd = 12;
       }
     }
   }
@@ -254,7 +322,15 @@ export function updateBot(game, bot, dt) {
     } else {
       if (bot.slot === 'knife') switchSlot(bot, bot.primary ? 'primary' : 'secondary');
       if (engaging && b.reactT <= 0 && b.burstOn && game.losBetween(bot, enemy)) {
-        tryFire(game, bot, bot.angle + rand(-BOT.aimError, BOT.aimError));
+        let aimA = bot.angle;
+        // 高难度提前量：对移动目标按弹速补偿预判（简化 prefire）
+        if (BOT.aimError <= 0.32 && enemy.moving) {
+          const spd = enemy.isPlayer ? (enemy.walking ? PLAYER.walkSpeed : enemy.crouching ? PLAYER.speed * 0.5 : PLAYER.speed) : BOT.speed;
+          const lead = dist(bot.x, bot.y, enemy.x, enemy.y) / (bot.curDef().speed || 600);
+          const lx = enemy.x + (enemy.moveX || 0) * spd * lead, ly = enemy.y + (enemy.moveY || 0) * spd * lead;
+          aimA = angleTo(bot.x, bot.y, lx, ly);
+        }
+        tryFire(game, bot, aimA + rand(-BOT.aimError, BOT.aimError));
       }
     }
   }
@@ -263,6 +339,11 @@ export function updateBot(game, bot, dt) {
   if (b.dodgeT > 0) {
     moveActor(game.map, bot, b.dodgeX * BOT.speed * 1.25 * dt, b.dodgeY * BOT.speed * 1.25 * dt);
     bot.moving = true; bot.moveX = b.dodgeX; bot.moveY = b.dodgeY;
+  } else if (enemy && bot.reloadT > 0 && ed > 40) {
+    // 换弹时被盯上：拉开距离等换完，不站桩当靶子
+    const [ax, ay] = norm(bot.x - enemy.x, bot.y - enemy.y);
+    moveActor(game.map, bot, ax * BOT.speed * 0.75 * dt, ay * BOT.speed * 0.75 * dt);
+    bot.moving = true;
   } else if (retreat) {
     // 残血且拉开距离后撤退出接触，边退边面向敌人
     const [ax, ay] = norm(bot.x - enemy.x, bot.y - enemy.y);

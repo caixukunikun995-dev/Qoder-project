@@ -1,4 +1,4 @@
-import { VIEW_W, VIEW_H, COLORS, TEAM, TIMING, DIFFICULTIES } from '../config.js';
+import { VIEW_W, VIEW_H, COLORS, TEAM, TIMING, DIFFICULTIES, SKINS, SKIN_POOL, SKIN_WEAPONS } from '../config.js';
 import { VERSION, CHANGELOG, STUDIO } from '../version.js';
 import { MAPS } from '../world/maps.js';
 const CJK = '"Microsoft YaHei", sans-serif';
@@ -33,23 +33,25 @@ function button(g, game, b, label, size = 11, accent = false) {
 }
 
 export function mainMenuLayout() {
-  const w = 180, h = 22, x = (VIEW_W - w) / 2;
+  const w = 180, h = 20, x = (VIEW_W - w) / 2;
   return [
-    { id: 'start', label: '开始匹配', x, y: 128, w, h },
-    { id: 'diff', label: '难度', x, y: 156, w, h },
-    { id: 'about', label: '关于游戏', x, y: 184, w, h },
-    { id: 'exit', label: '退出游戏', x, y: 212, w, h },
+    { id: 'start', label: '开始匹配', x, y: 112, w, h },
+    { id: 'diff', label: '难度', x, y: 138, w, h },
+    { id: 'skins', label: '皮肤背包', x, y: 164, w, h },
+    { id: 'guide', label: '游戏指引', x, y: 190, w, h },
+    { id: 'about', label: '关于游戏', x, y: 216, w, h },
+    { id: 'exit', label: '退出游戏', x, y: 242, w, h },
   ];
 }
 export function drawTitle(g, game) {
   game.drawBackground(g);
   g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(10,12,16,0.35)');
-  g.text('CS RUSH', VIEW_W / 2, 52, { align: 'center', color: COLORS.text, size: 40, bold: true });
-  g.text('轻量战术射击 · 维护时来一局', VIEW_W / 2, 100, { align: 'center', color: COLORS.player, size: 11, font: CJK });
-  if (game.best && game.best.matches) g.text(`最佳战绩：单场 ${game.best.bestKills} 击杀 · ${game.best.bestDmg} 伤害 · 胜 ${game.best.wins}/${game.best.matches}`, VIEW_W / 2, 116, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
-  for (const b of mainMenuLayout()) button(g, game, b, b.id === 'diff' ? `难度：${DIFFICULTIES[game.difficulty].label}` : b.label);
+  g.text('CS RUSH', VIEW_W / 2, 46, { align: 'center', color: COLORS.text, size: 40, bold: true });
+  g.text('轻量战术射击 · 维护时来一局', VIEW_W / 2, 88, { align: 'center', color: COLORS.player, size: 11, font: CJK });
+  if (game.best && game.best.matches) g.text(`最佳战绩：单场 ${game.best.bestKills} 击杀 · ${game.best.bestDmg} 伤害 · 胜 ${game.best.wins}/${game.best.matches}`, VIEW_W / 2, 100, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
+  for (const b of mainMenuLayout()) button(g, game, b, b.id === 'diff' ? `难度：${DIFFICULTIES[game.difficulty].label}` : b.label, b.id === 'start' ? 11 : 10, b.id === 'start');
   button(g, game, titleGear(), '设置', 8);
-  g.text(`v${VERSION} · ${STUDIO.event}`, VIEW_W / 2, 246, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
+  g.text(`v${VERSION} · ${STUDIO.event}`, VIEW_W / 2, 264, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
 }
 
 export function titleGear() { return { x: 440, y: 10, w: 30, h: 14 }; }
@@ -72,8 +74,46 @@ export function drawPause(g, game) {
   g.text('Esc 继续游戏', VIEW_W / 2, 176, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
 }
 
-export function settingsLayout() {
-  return {
+export function skinLayout(game) {
+  const weapons = SKIN_WEAPONS.map((w, i) => ({ id: w.id, x: 58, y: 56 + i * 18, w: 128, h: 16 }));
+  const skins = [{ id: 'none', x: 200, y: 56, w: 232, h: 16 }].concat(SKIN_POOL.map((s, i) => ({ id: s, x: 200, y: 78 + i * 28, w: 232, h: 26 })));
+  return { weapons, skins, back: { x: 150, y: 228, w: 180, h: 16 } };
+}
+export function drawSkins(g, game) {
+  game.drawBackground(g);
+  g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(10,12,16,0.66)');
+  g.rect(48, 24, 400, 226, COLORS.panel); g.stroke(48, 24, 400, 226, COLORS.panelLine);
+  g.text('皮肤背包', 248, 30, { align: 'center', color: COLORS.text, size: 13, bold: true, font: CJK });
+  const L = skinLayout(game);
+  for (const w of L.weapons) {
+    const sel = game.skinSel === w.id; const h = hover(game, w);
+    if (sel || h) g.rect(w.x, w.y, w.w, w.h, sel ? 'rgba(90,160,255,0.22)' : 'rgba(255,255,255,0.08)');
+    const name = (SKIN_WEAPONS.find(x => x.id === w.id) || {}).name || w.id;
+    g.text(name, w.x + 4, w.y + 2, { color: sel ? COLORS.player : COLORS.text, size: 8, font: CJK });
+    const eq = game.skins.equipped[w.id];
+    if (eq && SKINS[eq]) g.text(SKINS[eq].name, w.x + w.w - 4, w.y + 4, { align: 'right', color: SKINS[eq].rarCol, size: 6, font: CJK });
+  }
+  const selName = (SKIN_WEAPONS.find(x => x.id === game.skinSel) || {}).name || '';
+  g.text(`${selName} · 可用皮肤`, 200, 44, { color: COLORS.dim, size: 8, font: CJK });
+  for (const sb of L.skins) {
+    const h = hover(game, sb);
+    if (sb.id === 'none') {
+      g.rect(sb.x, sb.y, sb.w, sb.h, h ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)');
+      g.text('原厂无皮（卸下）', sb.x + 6, sb.y + 2, { color: COLORS.text, size: 8, font: CJK });
+      continue;
+    }
+    const sk = SKINS[sb.id]; const owned = game.skins.owned.includes(sb.id); const eq = game.skins.equipped[game.skinSel] === sb.id;
+    g.rect(sb.x, sb.y, sb.w, sb.h, eq ? 'rgba(90,160,255,0.20)' : (h && owned ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.04)'));
+    g.stroke(sb.x, sb.y, sb.w, sb.h, eq ? COLORS.player : 'rgba(255,255,255,0.08)');
+    g.rect(sb.x + 5, sb.y + 6, 14, 14, sk.pal.metal); g.rect(sb.x + 5, sb.y + 6, 14, 5, sk.pal.hi); g.rect(sb.x + 5, sb.y + 6, 14, 14, 'transparent');
+    g.stroke(sb.x + 5, sb.y + 6, 14, 14, sk.rarCol);
+    g.text(sk.name, sb.x + 26, sb.y + 4, { color: owned ? COLORS.text : COLORS.dim, size: 8, font: CJK });
+    g.text(`${sk.rarity}${owned ? (eq ? ' · 已装备' : ' · 点击装备') : ' · 未拥有（赛后掉落）'}`, sb.x + 26, sb.y + 15, { color: owned ? sk.rarCol : COLORS.dim, size: 6, font: CJK });
+  }
+  button(g, game, L.back, '返回主菜单', 9);
+}
+
+export function settingsLayout() {  return {
     volBar: { x: 150, y: 66, w: 180, h: 10 },
     recoilBar: { x: 150, y: 88, w: 180, h: 10 },
     shake: { x: 150, y: 108, w: 50, h: 16 },
@@ -100,7 +140,7 @@ export function drawSettings(g, game) {
   button(g, game, L.shake, game.settings.shake ? '开' : '关', 9, game.settings.shake);
   g.text('动态扩散', 224, 116, { color: COLORS.text, size: 9, font: CJK });
   button(g, game, L.spread, game.settings.spread ? '开' : '关', 9, game.settings.spread);
-  g.text('WASD 移动 · 鼠标瞄准 / 左键射击 · R 换弹 · 1/2 切枪 · 4 军刀', 84, 136, { color: COLORS.dim, size: 7, font: CJK });
+  g.text('WASD 移动 · C 蹲下 · 鼠标瞄准 / 左键射击 · R 换弹 · 1/2 切枪 · 4 军刀', 84, 136, { color: COLORS.dim, size: 7, font: CJK });
   g.text('G 按住蓄力投掷 · H 切换雷种 · E 下包 / 拆包 / 拾取', 84, 147, { color: COLORS.dim, size: 7, font: CJK });
   g.text('B 购买 · M 静音 · Esc 暂停 / 返回 · 走上楼梯可上二楼', 84, 158, { color: COLORS.dim, size: 7, font: CJK });
   button(g, game, L.back, '返回', 10);
@@ -215,12 +255,42 @@ export function matchEndLayout() {
   return { rematch: { x: 150, y: 196, w: 180, h: 20 }, exit: { x: 150, y: 220, w: 180, h: 20 } };
 }
 export function drawMatchEnd(g, game) {
+  if (game.skinDrop && game.dropAnim < 1.8 && SKINS[game.skinDrop]) {
+    const sk = SKINS[game.skinDrop];
+    const t = Math.min(1, game.dropAnim / 0.45);
+    const e = 1 - Math.pow(1 - t, 3);
+    g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(6,8,12,0.85)');
+    const cx = VIEW_W / 2, cy = 118, cw = 170 * e, chh = 92 * e;
+    if (e > 0.05) {
+      const ctx = g.ctx; ctx.save(); ctx.globalAlpha = e;
+      g.glow(cx, cy, 60, 'rgba(255,255,255,0.10)', 'rgba(255,255,255,0)');
+      g.rect(cx - cw / 2, cy - chh / 2, cw, chh, 'rgba(16,18,24,0.96)');
+      g.stroke(cx - cw / 2, cy - chh / 2, cw, chh, sk.rarCol, 1.5);
+      g.rect(cx - cw / 2, cy - chh / 2, cw, 3, sk.rarCol);
+      g.rect(cx - 24 * e, cy - 26 * e, 48 * e, 30 * e, sk.pal.metal);
+      g.rect(cx - 24 * e, cy - 26 * e, 48 * e, 11 * e, sk.pal.hi);
+      g.stroke(cx - 24 * e, cy - 26 * e, 48 * e, 30 * e, sk.rarCol, 1);
+      if (t >= 1) {
+        g.text('皮肤掉落！', cx, cy - 52, { align: 'center', color: COLORS.text, size: 12, bold: true, font: CJK });
+        g.text(sk.name, cx, cy + 14, { align: 'center', color: sk.rarCol, size: 10, bold: true, font: CJK });
+        g.text(sk.rarity, cx, cy + 26, { align: 'center', color: COLORS.dim, size: 8, font: CJK });
+        if (game.dropAnim > 1.0) g.text('点击继续', cx, cy + 44, { align: 'center', color: `rgba(143,211,255,${(0.5 + 0.5 * Math.sin(game.time * 5)).toFixed(2)})`, size: 8, font: CJK });
+      }
+      ctx.restore();
+    }
+    return;
+  }
   g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(8,10,14,0.85)');
   const w = game.matchWinner;
   const title = !w ? '平局' : (w === game.playerSide ? '胜利！' : '失败');
   const col = !w ? COLORS.dim : (w === game.playerSide ? COLORS.good : COLORS.bad);
   g.text(title, VIEW_W / 2, 18, { align: 'center', color: col, size: 22, bold: true, font: CJK });
   g.text(`最终比分 CT ${game.scores.CT} : ${game.scores.T} T`, VIEW_W / 2, 44, { align: 'center', color: COLORS.text, size: 10, font: CJK });
+  if (game.lastRating) {
+    const gc = game.lastRating.grade === 'S' ? '#e8c060' : game.lastRating.grade === 'A' ? COLORS.good : game.lastRating.grade === 'B' ? COLORS.player : COLORS.dim;
+    g.text(`本场评价 ${game.lastRating.grade} · ${game.lastRating.score} 分`, VIEW_W / 2, 56, { align: 'center', color: gc, size: 10, bold: true, font: CJK });
+  }
+  if (game.skinDrop && SKINS[game.skinDrop]) g.text(`掉落皮肤：${SKINS[game.skinDrop].name}（${SKINS[game.skinDrop].rarity}）· 去皮肤背包装备`, VIEW_W / 2, 188, { align: 'center', color: SKINS[game.skinDrop].rarCol, size: 7, font: CJK });
   const x = 70, y = 60, pw = 340, ph = 124;
   g.rect(x, y, pw, ph, 'rgba(12,14,18,0.92)'); g.stroke(x, y, pw, ph, 'rgba(255,255,255,0.15)');
   g.text('玩家', x + 24, y + 5, { color: COLORS.dim, size: 7, font: CJK });
@@ -293,8 +363,83 @@ export function drawAbout(g, game) {
   button(g, game, aboutBack(), '返回主菜单', 9);
 }
 
-export function exitBack() { return { x: 150, y: 180, w: 180, h: 22 }; }
-export function drawExit(g, game) {
+export function guideBack() { return { x: 150, y: 232, w: 180, h: 16 }; }
+const GUIDE_SECTIONS = [
+  ['基础操作', COLORS.player, [
+    'WASD 移动 · 鼠标瞄准 / 左键射击 · R 换弹',
+    '1/2/3/4 切枪：主武器 / 手枪 / 宙斯(CT) / 军刀',
+    'C 蹲下(更准更静) · Shift 慢走(无脚步声)',
+    'G 按住蓄力投掷 · H 切换雷种 · E 下包/拆包/拾枪',
+    'B 购买菜单 · T 一键推荐购买 · Esc 暂停',
+  ]],
+  ['回合流程', COLORS.good, [
+    '每队 5 人 · 购买 15 秒 → 回合 115 秒 · 七分制(MR6)',
+    'T：持包者到 A/B 点按住 E 下包(3.2s)，炸弹 40 秒引爆',
+    'CT：按住 E 拆包 10 秒(拆弹器 5 秒)，别丢了拆弹器',
+    '胜利条件：歼灭对方 / 炸弹引爆(T) / 拆除炸弹(CT) / 时间到(CT)',
+    '6-6 平局时可选加时赛：$16000 · 换边 · MR3',
+  ]],
+  ['二楼与楼梯', COLORS.money, [
+    '走到「楼梯」标记即上二楼，再走回楼梯即下楼',
+    '二楼可俯视射击包点内的敌人，一楼打不到二楼的人',
+    '迷城 apps/palace、丛林/雪地树屋都有二楼，dust2 为纯一楼双点图',
+    '小地图右下角显示你在 1F 还是 2F，异层单位半透明',
+  ]],
+  ['道具效果', '#e07a6a', [
+    '闪光弹：看到爆白的人失明 2 秒 · 高爆手雷：范围伤害',
+    '烟雾弹：封住一片视线(半径 52) · 燃烧弹：火区持续掉血',
+    '手雷够高可以翻越木箱，蓄力越满扔得越远',
+    '机器人也会用道具：进点前闪、下包后火封你拆包路线',
+  ]],
+  ['经济与皮肤', '#b06adf', [
+    '击杀/胜利/下包/拆包都有奖金 · 连败补偿递增(购买页有提示)',
+    '买不起就 eco 存钱：购买页左上角显示经济档位标签',
+    '每场比赛后 75% 概率掉落皮肤，主菜单「皮肤背包」装备',
+    '皮肤会改变枪身颜色、弹道曳光和刀光特效',
+  ]],
+  ['对手情报', '#e8c060', [
+    '机器人有视野锥：侧面和背后看不见你——绕后偷袭有收益',
+    '军刀背后刺杀一击必杀($1500)，正面挥砍 50 伤害',
+    '它们会点射、贴掩体、残血撤退、听到枪声来调查',
+    '中近距离能看到飞来的子弹并侧身闪避(难度越高越灵活)',
+  ]],
+];
+function guideContentHeight() {
+  let h = 0;
+  for (const s of GUIDE_SECTIONS) h += 16 + s[2].length * 11 + 8;
+  return h;
+}
+export function guideMaxScroll() { return Math.max(0, guideContentHeight() - 176); }
+export function drawGuide(g, game) {
+  const x = 50, y = 20, w = 380, h = 228;
+  g.rect(x, y, w, h, COLORS.panel); g.stroke(x, y, w, h, COLORS.panelLine);
+  g.text('游戏指引', x + w / 2, y + 6, { align: 'center', color: COLORS.text, size: 13, bold: true, font: CJK });
+  const top = y + 26, viewH = 176;
+  const max = guideMaxScroll();
+  const scroll = Math.max(0, Math.min(max, game.guideScroll || 0));
+  game.guideScroll = scroll;
+  const ctx = g.ctx;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x + 1, top, w - 14, viewH); ctx.clip();
+  ctx.translate(0, -scroll);
+  let yy = top;
+  for (const [title, col, lines] of GUIDE_SECTIONS) {
+    g.text('■ ' + title, x + 12, yy, { color: col, size: 9, bold: true, font: CJK }); yy += 15;
+    for (const ln of lines) { g.text('· ' + ln, x + 18, yy, { color: COLORS.text, size: 7, font: CJK }); yy += 11; }
+    yy += 8;
+  }
+  ctx.restore();
+  if (max > 0) {
+    const trackH = viewH, thumbH = Math.max(12, trackH * viewH / (viewH + max));
+    const thumbY = top + (trackH - thumbH) * (scroll / max);
+    g.rect(x + w - 9, top, 3, trackH, 'rgba(255,255,255,0.10)');
+    g.rect(x + w - 9, thumbY, 3, thumbH, 'rgba(143,211,255,0.55)');
+    g.text('滚轮 / ↑↓ 浏览', x + w - 14, y + h - 12, { align: 'right', color: COLORS.dim, size: 7, font: CJK });
+  }
+  button(g, game, guideBack(), '返回主菜单', 9);
+}
+
+export function exitBack() { return { x: 150, y: 180, w: 180, h: 22 }; }export function drawExit(g, game) {
   game.drawBackground(g);
   g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(10,12,16,0.6)');
   g.text('感谢游玩 CS Rush', VIEW_W / 2, 90, { align: 'center', color: COLORS.text, size: 20, bold: true, font: CJK });

@@ -1,4 +1,4 @@
-import { VIEW_W, VIEW_H, VIEW_ZOOM, CHAR_SCALE, TEAM, TEAM_SIZE, COLORS, PLAYER, WEAPONS, ECON, TIMING, FORMATS, SPREAD, spreadCat, isSniper, SCOPE, defaultPistol, NADE_THROW, BOT, DIFFICULTIES } from '../config.js';
+import { VIEW_W, VIEW_H, VIEW_ZOOM, CHAR_SCALE, TEAM, TEAM_SIZE, COLORS, PLAYER, WEAPONS, ECON, TIMING, FORMATS, SPREAD, spreadCat, isSniper, SCOPE, defaultPistol, NADE_THROW, BOT, DIFFICULTIES, SKINS } from '../config.js';
 import { Renderer } from '../engine/renderer.js';
 import { Input } from '../engine/input.js';
 import { Camera } from '../engine/camera.js';
@@ -8,14 +8,14 @@ import { MAPS } from '../world/maps.js';
 import { Actor } from '../entities/actor.js';
 import { moveActor, segmentBlocked } from '../engine/collision.js';
 import { dist, angleTo, norm, rand } from '../engine/math.js';
-import { tryFire, startReload, finishReload, switchSlot, buyWeapon, buyGear, buyNade, throwNade, stepNade, previewNade } from './weapons.js';
+import { tryFire, startReload, finishReload, switchSlot, buyWeapon, buyGear, buyNade, throwNade, stepNade, previewNade, buyPlan } from './weapons.js';
 import { updateBot } from './ai.js';
 import { startMatch, updateRound, enterOT, declineOT } from './rounds.js';
 import { drawHUD } from '../ui/hud.js';
 import { drawMinimap } from '../ui/minimap.js';
 import { drawKillfeed } from '../ui/killfeed.js';
 import { drawBuy, buyHitTest } from '../ui/buy.js';
-import { drawCoverBackground, drawTitle, drawMapSelect, drawAbout, drawExit, drawMatching, drawLoading, drawOvertime, drawMatchEnd, drawRoundEnd, drawDifficulty, drawPause, drawSettings, mainMenuLayout, mapSelectLayout, aboutBack, exitBack, overtimeLayout, matchEndLayout, difficultyLayout, pauseLayout, settingsLayout, titleGear } from '../ui/menus.js';
+import { drawCoverBackground, drawTitle, drawMapSelect, drawAbout, drawExit, drawMatching, drawLoading, drawOvertime, drawMatchEnd, drawRoundEnd, drawDifficulty, drawPause, drawSettings, drawSkins, drawGuide, mainMenuLayout, mapSelectLayout, aboutBack, exitBack, overtimeLayout, matchEndLayout, difficultyLayout, pauseLayout, settingsLayout, skinLayout, guideBack, guideMaxScroll, titleGear } from '../ui/menus.js';
 
 const CJK = '"Microsoft YaHei", sans-serif';
 const hit = (b, inp) => inp.mouse.x >= b.x && inp.mouse.x <= b.x + b.w && inp.mouse.y >= b.y && inp.mouse.y <= b.y + b.h;
@@ -55,6 +55,13 @@ export class Game {
       }
     } catch {}
     this.audio.setVolume(this.settings.vol);
+    this.skins = { owned: ['camo'], equipped: { knife: 'camo' } };
+    try {
+      const k = JSON.parse(localStorage.getItem('csrush_skins') || 'null');
+      if (k && Array.isArray(k.owned)) { this.skins.owned = k.owned.filter(s => SKINS[s]); if (k.equipped && typeof k.equipped === 'object') this.skins.equipped = k.equipped; }
+    } catch {}
+    this.skinSel = 'ak47'; this.skinDrop = null;
+    this.dropAnim = 1.8; this.dropSnd = false;
     this.pauseFrom = 'title';
     this.best = null;
     try { this.best = JSON.parse(localStorage.getItem('csrush_best') || 'null'); } catch {}
@@ -130,6 +137,18 @@ export class Game {
     try { localStorage.setItem('csrush_diff', id); } catch {}
   }
   saveSettings() { try { localStorage.setItem('csrush_settings', JSON.stringify(this.settings)); } catch {} }
+  saveSkins() { try { localStorage.setItem('csrush_skins', JSON.stringify(this.skins)); } catch {} }
+  skinFor(id) { const s = this.skins.equipped[id]; return s && SKINS[s] ? SKINS[s] : null; }
+  _autoBuy() {
+    const { tag, plan } = buyPlan(this, this.player);
+    let done = 0;
+    for (const it of plan) {
+      const ok = it.kind === 'weapon' ? buyWeapon(this, this.player, it.id) : it.kind === 'gear' ? buyGear(this.player, it.id) : buyNade(this.player, it.id);
+      if (ok) done++;
+    }
+    this.audio.buy();
+    this.addMsg(tag === 'eco' ? '经济局 · 建议存钱到下回合' : `推荐购买完成 ${done} 件`);
+  }
   beginMatching(rematch) { this.rematch = rematch; this.matchTarget = rand(TIMING.matchMin, TIMING.matchMax); this.matchElapsed = 0; this.state = 'matching'; }
   newMatch() { startMatch(this); this.cam.follow(this.player.x, this.player.y, this.map.w, this.map.h, 1); }
 
@@ -173,6 +192,7 @@ export class Game {
     const dealt = hp0 - target.hp;
     if (from) { from.dmgDealt += dealt; from.roundDmg += dealt; if (head && died) from.headshots++; }
     if (from && from.isPlayer && dealt > 0) {
+      this.hitmark = { t: this.time, head, kill: died };
       this.effects.push({ type: 'dmg', x: target.x, y: target.y, level: target.level || 0, life: 0.8, max: 0.8, val: Math.round(dealt), kill: died, head, money: died ? kill : 0 });
       if (this.effects.length > 90) { const i = this.effects.findIndex(e => e.type === 'dmg'); if (i >= 0) this.effects.splice(i, 1); }
     }
@@ -183,7 +203,14 @@ export class Game {
       if (target.primary) this.drops.push({ x: target.x, y: target.y, level: target.level || 0, id: target.primary.id, mag: target.primary.mag, reserve: target.primary.reserve });
       if (target.secondary && target.secondary.id !== defaultPistol(target.team)) this.drops.push({ x: target.x, y: target.y, level: target.level || 0, id: target.secondary.id, mag: target.secondary.mag, reserve: target.secondary.reserve });
       target.primary = null; target.zeus = null; target.refillPistol(); target.slot = 'secondary';
-      if (from) { from.kills++; from.roundKills = (from.roundKills || 0) + 1; if (kill) from.money = Math.min(ECON.max, from.money + kill); }
+      if (from) {
+        from.kills++; from.roundKills = (from.roundKills || 0) + 1; if (kill) from.money = Math.min(ECON.max, from.money + kill);
+        if (from.isPlayer) {
+          if (head) this.audio.ding();
+          const rk = from.roundKills;
+          if (rk === 2 || rk === 3 || rk === 4 || rk === 5) { this.addMsg(rk === 5 ? '暴走！' : `${['', '', '双', '三', '四'][rk]}杀！`); this.audio.streak(); }
+        }
+      }
       if (!silent) this.audio.kill();
       if (target.isPlayer) { this.addMsg('你阵亡了 · 观战队友'); this.nadeCharge = 0; }
     }
@@ -194,12 +221,13 @@ export class Game {
     const inp = this.input;
     if (inp.justPressed('KeyM')) this.audio.toggle();
     const S = this.state;
+    this.input.stickEnabled = S === 'live';
 
     if (S === 'title') {
       if (inp.mouse.clicked) {
         if (hit(titleGear(), inp)) { this.audio.resume(); this.audio.ui(); this.pauseFrom = 'title'; this.state = 'settings'; inp.endFrame(); return; }
         const b = mainMenuLayout().find(b => hit(b, inp));
-        if (b) { this.audio.resume(); this.audio.ui(); if (b.id === 'start') this.state = 'mapselect'; else if (b.id === 'diff') this.state = 'difficulty'; else if (b.id === 'about') { this.aboutScroll = 0; this.state = 'about'; } else { this.state = 'exit'; window.close(); } }
+        if (b) { this.audio.resume(); this.audio.ui(); if (b.id === 'start') this.state = 'mapselect'; else if (b.id === 'diff') this.state = 'difficulty'; else if (b.id === 'skins') this.state = 'skins'; else if (b.id === 'guide') { this.guideScroll = 0; this.state = 'guide'; } else if (b.id === 'about') { this.aboutScroll = 0; this.state = 'about'; } else { this.state = 'exit'; window.close(); } }
       } else if (inp.justPressed('Enter')) { this.audio.resume(); this.state = 'mapselect'; }
       inp.endFrame(); return;
     }
@@ -212,11 +240,33 @@ export class Game {
       } else if (inp.justPressed('Escape')) this.state = 'title';
       inp.endFrame(); return;
     }
+    if (S === 'skins') {
+      const L = skinLayout(this);
+      if (inp.mouse.clicked) {
+        const w = L.weapons.find(w => hit(w, inp));
+        if (w) { this.skinSel = w.id; this.audio.ui(); }
+        const s = L.skins.find(s => hit(s, inp));
+        if (s) {
+          if (s.id === 'none') { delete this.skins.equipped[this.skinSel]; this.audio.ui(); }
+          else if (this.skins.owned.includes(s.id)) { this.skins.equipped[this.skinSel] = s.id; this.audio.buy(); }
+          else this.audio.ui();
+          this.saveSkins();
+        } else if (hit(L.back, inp)) { this.audio.ui(); this.state = 'title'; }
+      } else if (inp.justPressed('Escape')) this.state = 'title';
+      inp.endFrame(); return;
+    }
     if (S === 'about') {
       if (inp.wheel) this.aboutScroll += inp.wheel * 0.5;
       if (inp.down('ArrowDown')) this.aboutScroll += 160 * dt;
       if (inp.down('ArrowUp')) this.aboutScroll -= 160 * dt;
       if ((inp.mouse.clicked && hit(aboutBack(), inp)) || inp.justPressed('Escape')) { this.audio.ui(); this.state = 'title'; }
+      inp.endFrame(); return;
+    }
+    if (S === 'guide') {
+      if (inp.wheel) this.guideScroll += inp.wheel * 0.5;
+      if (inp.down('ArrowDown')) this.guideScroll += 160 * dt;
+      if (inp.down('ArrowUp')) this.guideScroll -= 160 * dt;
+      if ((inp.mouse.clicked && hit(guideBack(), inp)) || inp.justPressed('Escape')) { this.audio.ui(); this.state = 'title'; }
       inp.endFrame(); return;
     }
     if (S === 'exit') { if ((inp.mouse.clicked && hit(exitBack(), inp)) || inp.justPressed('Escape')) { this.audio.ui(); this.state = 'title'; } inp.endFrame(); return; }
@@ -254,6 +304,12 @@ export class Game {
       inp.endFrame(); return;
     }
     if (S === 'matchend') {
+      if (this.skinDrop && this.dropAnim < 1.8) {
+        this.dropAnim += dt;
+        if (!this.dropSnd && this.dropAnim > 0.5) { this.dropSnd = true; if (this.skinDrop === 'gold') this.audio.win(); else this.audio.buy(); }
+        if (inp.mouse.clicked || inp.justPressed('Enter')) { this.dropAnim = 1.8; this.audio.ui(); }
+        inp.endFrame(); return;
+      }
       const L = matchEndLayout();
       if (inp.mouse.clicked) {
         if (hit(L.rematch, inp)) { this.audio.resume(); this.beginMatching(true); }
@@ -297,11 +353,15 @@ export class Game {
     if (S === 'buy') {
       if (inp.justPressed('KeyB')) this.buyOpen = !this.buyOpen;
       if (inp.justPressed('Enter')) this.stateT = 0;
+      if (inp.justPressed('KeyT')) this._autoBuy();
       if (this.buyOpen && inp.mouse.clicked) {
         const cell = buyHitTest(this, inp.mouse.x, inp.mouse.y);
         if (cell) {
-          const ok = cell.kind === 'weapon' ? buyWeapon(this, this.player, cell.id) : cell.kind === 'gear' ? buyGear(this.player, cell.id) : buyNade(this.player, cell.id);
-          if (ok) this.audio.buy(); else this.audio.ui();
+          if (cell.kind === 'auto') this._autoBuy();
+          else {
+            const ok = cell.kind === 'weapon' ? buyWeapon(this, this.player, cell.id) : cell.kind === 'gear' ? buyGear(this.player, cell.id) : buyNade(this.player, cell.id);
+            if (ok) this.audio.buy(); else this.audio.ui();
+          }
         }
       }
       inp.mouse.clicked = false;
@@ -339,6 +399,7 @@ export class Game {
       if (a.blind > 0) a.blind -= dt;
       if (a.reloadT > 0) { a.reloadT -= dt; if (a.reloadT <= 0) finishReload(a); }
     }
+    if (this.lastPatOff && this.player._patT !== undefined && this.time - this.player._patT > 1) this.lastPatOff = 0;
     for (const e of this.effects) e.life -= dt;
     this.effects = this.effects.filter(e => e.life > 0);
     for (const k of this.killfeed) k.life -= dt;
@@ -446,14 +507,17 @@ export class Game {
     let mx = 0, my = 0;
     if (inp.down('KeyW')) my -= 1; if (inp.down('KeyS')) my += 1;
     if (inp.down('KeyA')) mx -= 1; if (inp.down('KeyD')) mx += 1;
+    if (inp.touchEnabled && (inp.stick.dx || inp.stick.dy)) { mx = inp.stick.dx; my = inp.stick.dy; }
     p.walking = inp.down('ShiftLeft') || inp.down('ShiftRight');
+    p.crouching = inp.down('KeyC');
     if (mx || my) {
-      const [nx, ny] = norm(mx, my);
-      const sp = p.walking ? PLAYER.walkSpeed : PLAYER.speed;
+      const len = Math.hypot(mx, my);
+      const nx = mx / Math.max(1, len), ny = my / Math.max(1, len);
+      const sp = p.walking ? PLAYER.walkSpeed : p.crouching ? PLAYER.speed * 0.5 : PLAYER.speed;
       moveActor(this.map, p, nx * sp * dt, ny * sp * dt);
-      p.moving = true; p.moveX = nx; p.moveY = ny;
-      p.footT -= dt; if (p.footT <= 0 && !p.walking) { this.audio.footstep(); this.dust(p.x, p.y); p.footT = 0.3; }
-    } else p.moving = false;
+      p.moving = true; p.moveX = nx; p.moveY = ny; p.stillT = 0;
+      p.footT -= dt; if (p.footT <= 0 && !p.walking && !p.crouching) { this.audio.footstep(); this.dust(p.x, p.y); p.footT = 0.3; }
+    } else { p.moving = false; p.stillT = (p.stillT || 0) + dt; }
 
     const def = p.curDef();
     if (isSniper(def)) {
@@ -508,6 +572,8 @@ export class Game {
     const S = this.state;
     if (S === 'title') { drawTitle(g, this); return; }
     if (S === 'difficulty') { drawDifficulty(g, this); return; }
+    if (S === 'skins') { drawSkins(g, this); return; }
+    if (S === 'guide') { drawGuide(g, this); return; }
     if (S === 'settings' && this.pauseFrom === 'title') { this.drawBackground(g); drawSettings(g, this); return; }
     if (S === 'mapselect') { drawMapSelect(g, this); return; }
     if (S === 'exit') { drawExit(g, this); return; }
@@ -538,7 +604,7 @@ export class Game {
     // 二楼楼板：玩家所在房间不透明，其余半透明幽灵化，避免遮挡一楼视野
     for (const room of this.map.upper) {
       const inside = (this.player.level || 0) === 1 && this.map.upperAt(this.player.x, this.player.y) === room;
-      this.map.drawUpper(g, cam, room, inside ? 1 : 0.35);
+      this.map.drawUpper(g, cam, room, inside ? 1 : 0.5);
     }
     const items = [];
     for (const b of this.map.solidBlocks(cam)) items.push({ y: b.depth, f: () => this.map.drawBlock(g, cam, b.c, b.r, b.t) });
@@ -548,7 +614,7 @@ export class Game {
     items.sort((p, q) => p.y - q.y);
     for (const it of items) it.f();
     if (S === 'live') this._drawNadePreview(g, cam);
-    for (const b of this.bullets) { const bz = 11 + (b.level ? UP_H : 0); const [x, y] = cam.worldToScreen(b.x, b.y, bz); const [tx, ty] = cam.worldToScreen(b.x - b.dx * 6, b.y - b.dy * 6, bz); g.glow(x, y, 5, 'rgba(255,242,168,0.35)', 'rgba(255,242,168,0)'); g.line(tx, ty, x, y, COLORS.bullet, 1.2); }
+    for (const b of this.bullets) { const bz = 11 + (b.level ? UP_H : 0); const [x, y] = cam.worldToScreen(b.x, b.y, bz); const [tx, ty] = cam.worldToScreen(b.x - b.dx * 6, b.y - b.dy * 6, bz); const sk = b.owner.isPlayer ? this.skinFor(b.kind) : null; const bcol = sk && sk.shot ? sk.shot : COLORS.bullet; g.glow(x, y, 5, sk && sk.shot ? `rgba(160,175,255,0.4)` : 'rgba(255,242,168,0.35)', 'rgba(255,242,168,0)'); g.line(tx, ty, x, y, bcol, 1.2); }
     for (const c of this.clouds) { const [x, y] = cam.worldToScreen(c.x, c.y, 6 + (c.level ? UP_H : 0)); g.circle(x, y, c.r, 'rgba(205,205,205,0.5)'); g.circle(x, y, c.r * 0.7, 'rgba(222,222,222,0.55)'); g.circle(x, y, c.r * 0.4, 'rgba(235,235,235,0.5)'); }
     this._drawEffects(g, cam);
     this._drawParticles(g, cam);
@@ -604,6 +670,15 @@ export class Game {
         }
       }
       if (!this.player.scoping) this._drawCrosshair(g); this._drawNadeCharge(g); if (this.player.blind > 0) g.rect(0, 0, VIEW_W, VIEW_H, `rgba(255,255,255,${Math.min(0.9, this.player.blind / 2)})`);
+      if (this.hitmark && this.time - this.hitmark.t < 0.15) {
+        const hm = this.hitmark, hx = this.input.mouse.x, hy = this.input.mouse.y;
+        const col = hm.kill ? 'rgba(255,90,90,0.95)' : hm.head ? 'rgba(255,210,90,0.95)' : 'rgba(255,255,255,0.9)';
+        const s = 3, l = 4;
+        g.line(hx - s - l, hy - s - l, hx - s, hy - s, col, 1.3);
+        g.line(hx + s, hy + s, hx + s + l, hy + s + l, col, 1.3);
+        g.line(hx + s + l, hy - s - l, hx + s, hy - s, col, 1.3);
+        g.line(hx - s, hy + s, hx - s - l, hy + s + l, col, 1.3);
+      }
     }
     if (S === 'buy' && this.buyOpen) drawBuy(g, this);
     if (S === 'buy' && !this.buyOpen) g.text('按 B 打开购买菜单 · Enter 直接开始', VIEW_W / 2, VIEW_H - 12, { align: 'center', color: COLORS.dim, size: 8, font: CJK });
@@ -717,8 +792,15 @@ export class Game {
 
   _drawGun25(ctx, a, dir, gy) {
     const def = a.curDef(); const id = def.id; const cat = def.cat;
-    const metal = '#2e2e33', hi = '#4a4a52', dk = '#1f1f24', wood = '#7a5a3a', woodHi = '#9c7b46';
-    ctx.save(); ctx.translate(0, gy); ctx.scale(dir, 1); ctx.translate(-a.recoil * 4, a.reloadT > 0 ? 1.5 : 0);
+    let metal = '#2e2e33', hi = '#4a4a52', dk = '#1f1f24', wood = '#7a5a3a', woodHi = '#9c7b46';
+    const skin = a.isPlayer ? this.skinFor(id) : null;
+    if (skin) { metal = skin.pal.metal; hi = skin.pal.hi; dk = skin.pal.dk; wood = skin.pal.wood; woodHi = skin.pal.hi; }
+    ctx.save();
+    if (skin && (skin.fx === 'gold' || skin.fx === 'neon' || skin.fx === 'frost')) {
+      ctx.shadowColor = skin.fx === 'gold' ? 'rgba(240,208,112,0.55)' : skin.fx === 'neon' ? 'rgba(143,155,255,0.6)' : 'rgba(191,230,255,0.5)';
+      ctx.shadowBlur = skin.fx === 'frost' ? 2 : 3;
+    }
+    ctx.translate(0, gy); ctx.scale(dir, 1); ctx.translate(-a.recoil * 4, a.reloadT > 0 ? 1.5 : 0);
     if (id === 'zeus') {
       ctx.fillStyle = '#d8b040'; ctx.fillRect(2, -1.5, 5, 3);
       ctx.fillStyle = '#f0d070'; ctx.fillRect(2, -1.5, 5, 1);
@@ -792,8 +874,10 @@ export class Game {
       }
     }
     if (a.muzzleT > 0) {
-      ctx.fillStyle = 'rgba(255,235,160,0.95)'; ctx.beginPath(); ctx.arc(15.5, 0, 2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,200,90,0.8)';
+      const fc = skin && skin.fx === 'frost' ? 'rgba(200,235,255,0.95)' : skin && skin.fx === 'neon' ? 'rgba(160,175,255,0.95)' : skin && skin.fx === 'gold' ? 'rgba(255,225,140,0.95)' : 'rgba(255,235,160,0.95)';
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = fc; ctx.beginPath(); ctx.arc(15.5, 0, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = skin && skin.fx === 'frost' ? 'rgba(160,210,240,0.8)' : 'rgba(255,200,90,0.8)';
       ctx.fillRect(17.5, -0.4, 3, 0.8); ctx.fillRect(15.1, -2.4, 0.8, 4.8);
     }
     ctx.restore();
@@ -825,7 +909,11 @@ export class Game {
       else if (e.type === 'slash') {
         const [sx, sy] = cam.worldToScreen(e.x, e.y, (e.level ? UP_H : 0) + 6);
         const q = g.ctx; q.save(); q.translate(sx, sy); q.rotate(e.angle);
-        q.strokeStyle = `rgba(240,244,255,${t * 0.9})`; q.lineWidth = 1.4;
+        q.strokeStyle = e.col ? `rgba(160,175,255,${t * 0.95})` : `rgba(240,244,255,${t * 0.9})`;
+        if (e.col === '#ffd880') q.strokeStyle = `rgba(255,216,128,${t * 0.95})`;
+        if (e.col === '#ff9a50') q.strokeStyle = `rgba(255,154,80,${t * 0.95})`;
+        if (e.col === '#bfe6ff') q.strokeStyle = `rgba(191,230,255,${t * 0.95})`;
+        q.lineWidth = 1.4;
         q.beginPath(); q.arc(0, 0, 10, -0.9, 0.9); q.stroke();
         q.strokeStyle = `rgba(143,211,255,${t * 0.5})`; q.lineWidth = 0.8;
         q.beginPath(); q.arc(0, 0, 13, -0.7, 0.7); q.stroke();
@@ -925,7 +1013,7 @@ export class Game {
     if (this.settings.spread && p.alive) {
       const def = p.curDef();
       const move = p.moving ? SPREAD.move[spreadCat(def)] * (p.walking ? 0.5 : 1) : 0;
-      gap = 1 + (def.spread * 0.25 + move + p.heat + p.recoil * 0.6 + (p.blind > 0 ? 0.25 : 0)) * 40;
+      gap = 1 + (def.spread * 0.25 + move + p.heat + p.recoil * 0.6 + Math.abs(this.lastPatOff || 0) + (p.blind > 0 ? 0.25 : 0)) * 40;
     }
     gap = Math.min(9, gap);
     const i = gap, o = gap + 3;

@@ -197,7 +197,7 @@ export class GameMap {
         ctx.fillRect(ax - 3, ay - 1 + i, 6, 2);
       }
       const [mx, my] = cam.worldToScreen(s.x + s.w / 2, s.y + s.h / 2);
-      g.text('楼梯', mx, my - 6, { color: 'rgba(242,234,216,0.45)', size: 5, font: '"Microsoft YaHei", sans-serif' });
+      g.text('楼梯 ↑↓', mx, my - 6, { color: 'rgba(242,234,216,0.55)', size: 5, font: '"Microsoft YaHei", sans-serif' });
     }
     for (const [c, r, t] of (this.def.labels || [])) {
       const [lx, ly] = cam.worldToScreen(c * T, r * T);
@@ -293,6 +293,8 @@ export class GameMap {
   drawUpper(g, cam, room, alpha) {
     const T = TILE; const ctx = g.ctx;
     const TH = this.theme;
+    const ocx = room.overlook.x + room.overlook.w / 2, ocy = room.overlook.y + room.overlook.h / 2;
+    const ovSide = ocy < room.y ? 'N' : ocy > room.y + room.h ? 'S' : ocx < room.x ? 'W' : 'E';
     ctx.save(); ctx.globalAlpha = alpha;
     for (const [px, py] of [[room.x, room.y], [room.x + room.w, room.y], [room.x, room.y + room.h], [room.x + room.w, room.y + room.h]]) {
       const [sx, sy] = cam.worldToScreen(px, py);
@@ -304,13 +306,29 @@ export class GameMap {
       ctx.fillStyle = (c + r) & 1 ? TH.upper[0] : TH.upper[1];
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + T, sy + T / 2); ctx.lineTo(sx, sy + T); ctx.lineTo(sx - T, sy + T / 2); ctx.closePath(); ctx.fill();
       if ((c * 7 + r * 13) % 7 === 0) { ctx.fillStyle = TH.upper[0]; ctx.fillRect(sx - 3, sy + T / 2 - 1, 3, 1); }
-      const edge = c === room.c0 || c === room.c1 || r === room.r0 || r === room.r1;
+      ctx.strokeStyle = 'rgba(0,0,0,0.10)'; ctx.lineWidth = 0.6;
+      ctx.beginPath(); ctx.moveTo(sx - T / 2, sy + T / 4); ctx.lineTo(sx + T / 2, sy + 3 * T / 4); ctx.stroke();
+      const isN = r === room.r0, isS = r === room.r1, isW = c === room.c0, isE = c === room.c1;
+      const edge = isN || isS || isW || isE;
       if (edge && !this.stairAt((c + 0.5) * T, (r + 0.5) * T)) {
-        const h = 5;
-        ctx.fillStyle = TH.wallTop[3]; ctx.beginPath(); ctx.moveTo(sx - T, sy + T / 2 - h); ctx.lineTo(sx, sy + T - h); ctx.lineTo(sx, sy + T); ctx.lineTo(sx - T, sy + T / 2); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = TH.wallFace[1]; ctx.beginPath(); ctx.moveTo(sx, sy + T - h); ctx.lineTo(sx + T, sy + T / 2 - h); ctx.lineTo(sx + T, sy + T / 2); ctx.lineTo(sx, sy + T); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = TH.wallTop[1]; ctx.beginPath(); ctx.moveTo(sx, sy - h); ctx.lineTo(sx + T, sy + T / 2 - h); ctx.lineTo(sx, sy + T - h); ctx.lineTo(sx - T, sy + T / 2 - h); ctx.closePath(); ctx.fill();
+        const openSide = (isN && ovSide === 'N') || (isS && ovSide === 'S') || (isW && ovSide === 'W') || (isE && ovSide === 'E');
+        const h = openSide ? 5 : 9;
+        ctx.fillStyle = openSide ? TH.wallTop[3] : TH.wallFace[1]; ctx.beginPath(); ctx.moveTo(sx - T, sy + T / 2 - h); ctx.lineTo(sx, sy + T - h); ctx.lineTo(sx, sy + T); ctx.lineTo(sx - T, sy + T / 2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = openSide ? TH.wallFace[1] : TH.wallFace[2]; ctx.beginPath(); ctx.moveTo(sx, sy + T - h); ctx.lineTo(sx + T, sy + T / 2 - h); ctx.lineTo(sx + T, sy + T / 2); ctx.lineTo(sx, sy + T); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = openSide ? TH.wallTop[1] : TH.wallTop[0]; ctx.beginPath(); ctx.moveTo(sx, sy - h); ctx.lineTo(sx + T, sy + T / 2 - h); ctx.lineTo(sx, sy + T - h); ctx.lineTo(sx - T, sy + T / 2 - h); ctx.closePath(); ctx.fill();
+        if (!openSide && (c * 5 + r * 3) % 4 === 1) { ctx.fillStyle = 'rgba(20,24,30,0.75)'; ctx.fillRect(sx - 3, sy - h + 2, 6, 3); }
       }
+    }
+    if (alpha >= 1) {
+      const ov = room.overlook;
+      const [ax, ay] = cam.worldToScreen(ov.x, ov.y);
+      const [bx2, by2] = cam.worldToScreen(ov.x + ov.w, ov.y);
+      const [cx2, cy2] = cam.worldToScreen(ov.x + ov.w, ov.y + ov.h);
+      const [dx2, dy2] = cam.worldToScreen(ov.x, ov.y + ov.h);
+      ctx.strokeStyle = 'rgba(232,192,96,0.55)'; ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx2, by2); ctx.lineTo(cx2, cy2); ctx.lineTo(dx2, dy2); ctx.closePath(); ctx.stroke();
+      ctx.setLineDash([]);
     }
     for (const s of this.stairs) {
       if (s.up.x < room.x || s.up.x >= room.x + room.w || s.up.y < room.y || s.up.y >= room.y + room.h) continue;
