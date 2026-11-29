@@ -1,4 +1,4 @@
-import { WEAPONS, GEAR, NADES, TEAM, BOT, SPREAD, spreadCat, NADE_THROW } from '../config.js';
+import { WEAPONS, GEAR, NADES, TEAM, BOT, SPREAD, spreadCat, NADE_THROW, KNIFE } from '../config.js';
 import { rand, dist, angleTo } from '../engine/math.js';
 import { Bullet } from '../entities/bullet.js';
 
@@ -16,7 +16,7 @@ export function tryFire(game, actor, angle) {
   const dyn = actor.isPlayer && !game.settings.spread ? 0 : 1;
   const spread = actor.isPlayer
     ? def.spread * 0.25 + (actor.moving ? SPREAD.move[cat] * (actor.walking ? 0.5 : 1) : 0) * dyn + actor.heat * dyn + actor.recoil * 0.6 * dyn + (actor.blind > 0 ? 0.25 : 0)
-    : def.spread + (actor.moving ? 0.03 : 0) + actor.recoil + (actor.blind > 0 ? 0.25 : 0);
+    : def.spread + (actor.moving ? 0.08 : 0) + actor.recoil + (actor.blind > 0 ? 0.25 : 0);
   actor.heat = Math.min(actor.heat + SPREAD.heatPerShot[cat], SPREAD.heatMax[cat]);
   game.lastShot = { x: actor.x, y: actor.y, team: actor.team, level: actor.level || 0, t: game.time };
   const mz = actor.mzW;
@@ -92,7 +92,7 @@ export function switchSlot(actor, slot) {
   if (slot === 'zeus' && !actor.zeus) return;
   if (slot === 'knife' && !actor.knife) return;
   if (slot === 'nade' && !Object.values(actor.nades).some(v => v > 0)) return;
-  if (actor.slot !== slot) { actor.slot = slot; actor.reloadT = 0; actor._reloading = null; actor.fireCd = Math.max(actor.fireCd, 0.25); }
+  if (actor.slot !== slot) { actor.slot = slot; actor.reloadT = 0; actor._reloading = null; if (slot === 'knife') actor.knifeAnim = KNIFE.flip; }
 }
 
 export function buyWeapon(game, actor, id) {

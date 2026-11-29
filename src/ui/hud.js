@@ -22,7 +22,7 @@ function kitIcon(g, x, y, c) { g.line(x, y, x + 7, y + 7, c, 1.5); g.line(x + 7,
 
 function weaponIcon(g, x, y, def) {
   const c = '#d8d8dc'; const id = def.id; const cat = def.cat;
-  if (cat === 'melee') { g.rect(x + 10, y + 6, 16, 3, c); g.rect(x + 6, y + 6, 4, 5, '#8a8f98'); const q = g.ctx; q.fillStyle = c; q.beginPath(); q.moveTo(x + 26, y + 6); q.lineTo(x + 31, y + 7.5); q.lineTo(x + 26, y + 9); q.closePath(); q.fill(); }
+  if (cat === 'melee') { const q = g.ctx; const bg = q.createLinearGradient(x + 10, y, x + 31, y); bg.addColorStop(0, '#1f9d55'); bg.addColorStop(1, '#5fe39a'); q.fillStyle = bg; q.beginPath(); q.moveTo(x + 10, y + 6); q.lineTo(x + 26, y + 6); q.lineTo(x + 31, y + 7.5); q.lineTo(x + 26, y + 9); q.lineTo(x + 10, y + 9); q.closePath(); q.fill(); g.rect(x + 2, y + 5, 8, 2, '#14171b'); g.rect(x + 2, y + 8, 8, 2, '#14171b'); g.rect(x + 3, y + 5.6, 6, 0.8, '#27ae60'); g.rect(x + 3, y + 8.6, 6, 0.8, '#27ae60'); }
   else if (cat === 'pistol' || id === 'zeus') { g.rect(x + 12, y + 4, 12, 4, c); g.rect(x + 13, y + 8, 4, 5, c); }
   else if (id === 'awp' || id === 'ssg08') { g.rect(x + 2, y + 6, 30, 3, c); g.rect(x + 12, y + 2, 8, 3, c); g.rect(x + 16, y + 9, 4, 5, c); g.rect(x, y + 5, 4, 5, c); }
   else if (id === 'xm1014') { g.rect(x + 4, y + 6, 24, 3, c); g.rect(x + 12, y + 9, 7, 3, c); g.rect(x + 2, y + 5, 4, 5, c); }

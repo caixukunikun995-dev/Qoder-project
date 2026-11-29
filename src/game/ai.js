@@ -164,6 +164,7 @@ function objectiveTarget(game, bot) {
     if (best) return { x: best.x, y: best.y, level: best.level || 0 };
     return { x: bomb.x + ((bot.id * 29) % 5 - 2) * 14, y: bomb.y + ((bot.id * 41) % 5 - 2) * 14, level: bomb.level || 0 };
   }
+  if (bomb.state === 'dropped' && bot.team === TEAM.T && b.role === 'carrier') return { x: bomb.x, y: bomb.y, level: bomb.level || 0 };
   if (b.invT > 0 && b.inv && !(bot.team === TEAM.T && bomb.carrier === bot)) return { x: b.inv.x, y: b.inv.y, level: bot.level || 0 };
   if (bot.team === TEAM.CT && b.upper) {
     const room = game.map.upper.find(u => u.site === b.site);

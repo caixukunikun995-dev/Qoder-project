@@ -200,10 +200,21 @@ function updateBomb(game, dt) {
           c.money = Math.min(ECON.max, c.money + ECON.plant); c.plants++; game.addMsg('炸弹已安放！');
         }
       } else b.plantT = Math.max(0, b.plantT - dt * 2);
-    } else {
-      const ts = game.actors.filter(a => a.team === TEAM.T && a.alive);
-      if (ts.length) { b.carrier = choice(ts); if (b.carrier.brain) b.carrier.brain.role = 'carrier'; b.plantT = 0; }
+    } else if (c) {
+      // 携带者死亡：包原地掉落，指派最近的存活 T 机器人去拾取
+      b.state = 'dropped'; b.carrier = null; b.plantT = 0;
+      let best = null, bd = Infinity;
+      for (const a of game.actors) {
+        if (!a.alive || a.team !== TEAM.T || a.isPlayer || !a.brain) continue;
+        const d = dist(a.x, a.y, b.x, b.y);
+        if (d < bd) { bd = d; best = a; }
+      }
+      if (best) { best.brain.role = 'carrier'; best.brain.repathT = 0; }
+      game.addMsg(`${c.name} 阵亡 · 炸弹掉落在原地`);
     }
+  } else if (b.state === 'dropped') {
+    const t = game.actors.find(a => a.team === TEAM.T && a.alive && !a.isPlayer && (a.level || 0) === (b.level || 0) && dist(a.x, a.y, b.x, b.y) < 12);
+    if (t) { b.state = 'carried'; b.carrier = t; if (t.brain) { t.brain.role = 'carrier'; t.brain.repathT = 0; } game.audio.ui(); game.addMsg(`${t.name} 拾取了炸弹`); }
   } else if (b.state === 'planted') {
     b.timer -= dt; b.beepT -= dt;
     if (b.beepT <= 0) { game.audio.beep(b.timer < 10); b.beepT = Math.max(0.12, b.timer / TIMING.bomb * 0.9); }

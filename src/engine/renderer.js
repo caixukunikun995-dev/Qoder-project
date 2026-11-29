@@ -23,7 +23,7 @@ export class Renderer {
     g.imageSmoothingEnabled = false;
   }
   clear(c = COLORS.bg) { this.ctx.fillStyle = c; this.ctx.fillRect(0, 0, VIEW_W, VIEW_H); }
-  clearTransparent() { this.ctx.clearRect(0, 0, VIEW_W, VIEW_H); }
+  clearTransparent() { const g = this.ctx; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.canvas.width, this.canvas.height); g.restore(); }
   rect(x, y, w, h, c) { const g = this.ctx; g.fillStyle = c; g.fillRect(x, y, w, h); }
   stroke(x, y, w, h, c, lw = 1) { const g = this.ctx; g.strokeStyle = c; g.lineWidth = lw; g.strokeRect(x, y, w, h); }
   circle(x, y, r, c) { const g = this.ctx; g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }

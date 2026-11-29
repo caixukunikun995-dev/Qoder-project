@@ -35,7 +35,7 @@ function button(g, game, b, label, size = 11, accent = false) {
 export function mainMenuLayout() {
   const w = 180, h = 22, x = (VIEW_W - w) / 2;
   return [
-    { id: 'start', label: '开始匹配', x, y: 128, w, h },
+    { id: 'start', label: '开始游戏', x, y: 128, w, h },
     { id: 'diff', label: '难度', x, y: 156, w, h },
     { id: 'about', label: '关于游戏', x, y: 184, w, h },
     { id: 'exit', label: '退出游戏', x, y: 212, w, h },
@@ -100,7 +100,7 @@ export function drawSettings(g, game) {
   button(g, game, L.shake, game.settings.shake ? '开' : '关', 9, game.settings.shake);
   g.text('动态扩散', 224, 116, { color: COLORS.text, size: 9, font: CJK });
   button(g, game, L.spread, game.settings.spread ? '开' : '关', 9, game.settings.spread);
-  g.text('WASD 移动 · 鼠标瞄准 / 左键射击 · R 换弹 · 1/2 切枪 · 3 军刀（再按切电击枪）', 84, 136, { color: COLORS.dim, size: 7, font: CJK });
+  g.text('WASD 移动 · 鼠标瞄准 / 左键射击 · R 换弹 · 1/2 切枪 · 3 蝴蝶刀（再按切电击枪）', 84, 136, { color: COLORS.dim, size: 7, font: CJK });
   g.text('4 切投掷物（左键蓄力投掷） · G 快速投掷 · H 换雷 · E 下包 / 拆包 / 拾取', 84, 147, { color: COLORS.dim, size: 7, font: CJK });
   g.text('B 购买 · Tab 战绩 · M 静音 · Esc 暂停 / 返回 · 走上楼梯可上二楼', 84, 158, { color: COLORS.dim, size: 7, font: CJK });
   button(g, game, L.back, '返回', 10);
@@ -173,24 +173,14 @@ export function drawMapSelect(g, game) {
     g.text(def.subtitle, c.x + c.w / 2, c.y + 88, { align: 'center', color: COLORS.dim, size: 8, font: CJK });
   }
   button(g, game, L.format, `赛制：${game.selFormat.name}`, 9);
-  button(g, game, L.confirm, '确认并匹配', 10, true);
+  button(g, game, L.confirm, '确认并开始', 10, true);
   button(g, game, L.back, '返回', 9);
-}
-
-export function drawMatching(g, game) {
-  game.drawBackground(g);
-  g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(10,12,16,0.7)');
-  const dots = '.'.repeat(1 + Math.floor(game.time * 2) % 3);
-  g.text(`正在匹配中${dots}`, VIEW_W / 2, 110, { align: 'center', color: COLORS.text, size: 16, bold: true, font: CJK });
-  g.text(`(${Math.floor(game.matchElapsed)}s)`, VIEW_W / 2, 134, { align: 'center', color: COLORS.player, size: 12 });
-  g.text(`${MAPS[game.rematch ? game.mapId : game.selMap].name} · ${(game.rematch ? game.format : game.selFormat).name}`, VIEW_W / 2, 156, { align: 'center', color: COLORS.dim, size: 9, font: CJK });
-  g.text('Esc 取消', VIEW_W / 2, 200, { align: 'center', color: COLORS.dim, size: 7, font: CJK });
 }
 
 export function drawLoading(g, game) {
   game.drawBackground(g);
   g.rect(0, 0, VIEW_W, VIEW_H, 'rgba(10,12,16,0.45)');
-  g.text(MAPS[game.mapId].name, VIEW_W / 2, 110, { align: 'center', color: COLORS.text, size: 20, bold: true, font: CJK });
+  g.text(MAPS[game.rematch ? game.mapId : game.selMap].name, VIEW_W / 2, 110, { align: 'center', color: COLORS.text, size: 20, bold: true, font: CJK });
   g.text('加载地图…', VIEW_W / 2, 140, { align: 'center', color: COLORS.dim, size: 9, font: CJK });
   const w = 240, x = (VIEW_W - w) / 2, y = 170;
   g.rect(x, y, w, 6, 'rgba(0,0,0,0.5)');
@@ -246,7 +236,7 @@ export function drawMatchEnd(g, game) {
     g.text(`$${a.money}`, x + 326, ry, { align: 'center', color: COLORS.money, size: 8 });
   });
   const L = matchEndLayout();
-  button(g, game, L.rematch, '开始匹配', 11, true);
+  button(g, game, L.rematch, '再来一局', 11, true);
   button(g, game, L.exit, '退出游戏', 11);
 }
 

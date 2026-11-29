@@ -1,4 +1,4 @@
-import { VIEW_W, VIEW_H, VIEW_ZOOM, CHAR_SCALE, TEAM, TEAM_SIZE, COLORS, PLAYER, WEAPONS, ECON, TIMING, FORMATS, SPREAD, spreadCat, isSniper, SCOPE, defaultPistol, NADE_THROW, BOT, DIFFICULTIES } from '../config.js';
+import { VIEW_W, VIEW_H, VIEW_ZOOM, CHAR_SCALE, TEAM, TEAM_SIZE, COLORS, PLAYER, WEAPONS, ECON, TIMING, FORMATS, SPREAD, spreadCat, isSniper, SCOPE, defaultPistol, NADE_THROW, BOT, DIFFICULTIES, KNIFE } from '../config.js';
 import { Renderer } from '../engine/renderer.js';
 import { Input } from '../engine/input.js';
 import { Camera } from '../engine/camera.js';
@@ -7,7 +7,7 @@ import { GameMap, UP_H } from '../world/map.js';
 import { MAPS } from '../world/maps.js';
 import { Actor } from '../entities/actor.js';
 import { moveActor, segmentBlocked } from '../engine/collision.js';
-import { dist, angleTo, norm, rand } from '../engine/math.js';
+import { dist, angleTo, angleDiff, norm, rand } from '../engine/math.js';
 import { tryFire, startReload, finishReload, switchSlot, buyWeapon, buyGear, buyNade, throwNade, stepNade, previewNade } from './weapons.js';
 import { updateBot } from './ai.js';
 import { startMatch, updateRound, enterOT, declineOT } from './rounds.js';
@@ -15,15 +15,15 @@ import { drawHUD } from '../ui/hud.js';
 import { drawMinimap } from '../ui/minimap.js';
 import { drawKillfeed } from '../ui/killfeed.js';
 import { drawBuy, buyHitTest } from '../ui/buy.js';
-import { drawCoverBackground, drawTitle, drawMapSelect, drawAbout, drawExit, drawMatching, drawLoading, drawOvertime, drawMatchEnd, drawRoundEnd, drawRoundOver, drawScoreboard, drawDifficulty, drawPause, drawSettings, mainMenuLayout, mapSelectLayout, aboutBack, exitBack, overtimeLayout, matchEndLayout, difficultyLayout, pauseLayout, settingsLayout, titleGear } from '../ui/menus.js';
+import { drawCoverBackground, drawTitle, drawMapSelect, drawAbout, drawExit, drawLoading, drawOvertime, drawMatchEnd, drawRoundEnd, drawRoundOver, drawScoreboard, drawDifficulty, drawPause, drawSettings, mainMenuLayout, mapSelectLayout, aboutBack, exitBack, overtimeLayout, matchEndLayout, difficultyLayout, pauseLayout, settingsLayout, titleGear } from '../ui/menus.js';
 
 const CJK = '"Microsoft YaHei", sans-serif';
 const hit = (b, inp) => inp.mouse.x >= b.x && inp.mouse.x <= b.x + b.w && inp.mouse.y >= b.y && inp.mouse.y <= b.y + b.h;
 const NADE_ORDER = ['he', 'flash', 'smoke', 'fire', 'decoy'];
 const NADE_CYCLE = ['he', 'fire', 'smoke', 'flash'];
 const NADE_COL = { he: '#7fce7f', flash: '#e8e4d0', smoke: '#cfcfcf', fire: '#e07a3a', decoy: '#c8b06a' };
-const NADE_RADIUS = { he: 60, flash: 140, smoke: 52, fire: 30, decoy: 8 };
-const GUN_TIP = (id, cat) => id === 'zeus' ? 7 : cat === 'melee' ? 10 : cat === 'pistol' ? 7 : (id === 'awp' || id === 'ssg08') ? 17 : id === 'xm1014' ? 14 : cat === 'mid' ? 13 : 15;
+const NADE_RADIUS = { he: 90, flash: 190, smoke: 80, fire: 45, decoy: 12 };
+const GUN_TIP = (id, cat) => id === 'zeus' ? 7 : cat === 'melee' ? 8 : cat === 'pistol' ? 7 : (id === 'awp' || id === 'ssg08') ? 17 : id === 'xm1014' ? 14 : cat === 'mid' ? 13 : 15;
 
 export class Game {
   constructor(canvas) {
@@ -65,7 +65,7 @@ export class Game {
     this.scores = { CT: 0, T: 0 }; this.lossTier = { CT: 0, T: 0 };
     this.bomb = null; this.buyOpen = false; this.matchWinner = null; this.roundWinner = null; this.roundReason = '';
     this.ot = false; this.otBlock = 0; this.otScores = { CT: 0, T: 0 };
-    this.matchTarget = 0; this.matchElapsed = 0; this.loadT = 0; this.rematch = false;
+    this.loadT = 0; this.rematch = false;
     this.shake = 0; this.time = 0;
     this.aboutScroll = 0;
     this.player = null;
@@ -132,7 +132,21 @@ export class Game {
     try { localStorage.setItem('csrush_diff', id); } catch {}
   }
   saveSettings() { try { localStorage.setItem('csrush_settings', JSON.stringify(this.settings)); } catch {} }
-  beginMatching(rematch) { this.rematch = rematch; this.matchTarget = rand(TIMING.matchMin, TIMING.matchMax); this.matchElapsed = 0; this.state = 'matching'; }
+  beginLoading(rematch) { this.rematch = rematch; this.state = 'loading'; this.loadT = 0; }
+  // 阵亡后按 E 接管一名存活的队友机器人：交换 isPlayer 身份，下回合机器人会重新分配大脑
+  takeoverMate() {
+    const old = this.player;
+    const mate = this.actors.find(a => a.alive && a.team === old.team && !a.isPlayer);
+    if (!mate) { this.addMsg('没有可接管的队友'); return; }
+    const name = mate.name;
+    old.isPlayer = false; old.name = `${old.team}-${old.id}`;
+    old.mzW = null; old.mzS = null;
+    mate.isPlayer = true; mate.name = '你'; mate.brain = null;
+    this.player = mate;
+    this.nadeCharge = 0;
+    this.audio.ui();
+    this.addMsg(`你接管了 ${name}`);
+  }
   newMatch() { startMatch(this); this.cam.follow(this.player.x, this.player.y, this.map.w, this.map.h, 1); }
 
   _cloudsBlock(ax, ay, bx, by, level) {
@@ -141,7 +155,7 @@ export class Game {
       if ((cl.level || 0) !== level) continue;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps; const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
-        if (dist(x, y, cl.x, cl.y) < cl.r) return true;
+        if (dist(x, y, cl.x, cl.y) < (cl.curR || 0)) return true;
       }
     }
     return false;
@@ -188,7 +202,7 @@ export class Game {
       target.primary = null; target.zeus = null; target.refillPistol(); target.slot = 'secondary';
       if (from) { from.kills++; from.roundKills = (from.roundKills || 0) + 1; if (kill) from.money = Math.min(ECON.max, from.money + kill); }
       if (!silent) this.audio.kill();
-      if (target.isPlayer) { this.addMsg('你阵亡了 · 观战队友'); this.nadeCharge = 0; }
+      if (target.isPlayer) { this.addMsg('你阵亡了 · 按 E 接管队友'); this.nadeCharge = 0; }
     }
   }
 
@@ -230,15 +244,9 @@ export class Game {
         const c = L.cards.find(c => hit(c, inp));
         if (c) { this.selMap = c.id; this.audio.ui(); }
         else if (hit(L.format, inp)) { this.selFormat = this.selFormat.id === 'mr6' ? FORMATS.mr12 : FORMATS.mr6; this.audio.ui(); }
-        else if (hit(L.confirm, inp)) { this.audio.resume(); this.beginMatching(false); }
+        else if (hit(L.confirm, inp)) { this.audio.resume(); this.beginLoading(false); }
         else if (hit(L.back, inp)) { this.audio.ui(); this.state = 'title'; }
       } else if (inp.justPressed('Escape')) this.state = 'title';
-      inp.endFrame(); return;
-    }
-    if (S === 'matching') {
-      this.matchElapsed += dt;
-      if (inp.justPressed('Escape')) { this.state = 'title'; inp.endFrame(); return; }
-      if (this.matchElapsed >= this.matchTarget) { this.state = 'loading'; this.loadT = 0; }
       inp.endFrame(); return;
     }
     if (S === 'loading') {
@@ -260,9 +268,9 @@ export class Game {
     if (S === 'matchend') {
       const L = matchEndLayout();
       if (inp.mouse.clicked) {
-        if (hit(L.rematch, inp)) { this.audio.resume(); this.beginMatching(true); }
+        if (hit(L.rematch, inp)) { this.audio.resume(); this.beginLoading(true); }
         else if (hit(L.exit, inp)) { this.audio.ui(); this.state = 'exit'; window.close(); }
-      } else if (inp.justPressed('Enter')) { this.audio.resume(); this.beginMatching(true); }
+      } else if (inp.justPressed('Enter')) { this.audio.resume(); this.beginLoading(true); }
       inp.endFrame(); return;
     }
 
@@ -337,6 +345,7 @@ export class Game {
       if (a.fireCd > 0) a.fireCd -= dt;
       if (a.stairCd > 0) a.stairCd -= dt;
       if (a.muzzleT > 0) a.muzzleT -= dt;
+      if (a.knifeAnim > 0) a.knifeAnim = Math.max(0, a.knifeAnim - dt);
       if (a.recoil > 0) a.recoil = Math.max(0, a.recoil - dt * 0.25);
       if (a.heat > 0) a.heat = Math.max(0, a.heat - SPREAD.heatDecay[spreadCat(a.curDef())] * dt);
       if (a.flash > 0) a.flash -= dt;
@@ -383,21 +392,38 @@ export class Game {
           this.effects.push({ type: 'boom', x: g.x, y: g.y, life: 0.4, max: 0.4, level: g.level || 0 }); this.audio.explosion(); this.boomSmoke(g.x, g.y);
           const pd = dist(this.player.x, this.player.y, g.x, g.y);
           this.shake = Math.max(this.shake, 0.55 * Math.max(0, 1 - pd / 200));
-          for (const a of this.actors) if (a.alive && (a.level || 0) === (g.level || 0) && a.team !== g.team) { const d = dist(a.x, a.y, g.x, g.y); if (d < 60 && this.los(g.x, g.y, a.x, a.y, g.level || 0)) this.damage(g.owner, a, 60 * (1 - d / 60) + 10, 300); }
+          for (const a of this.actors) if (a.alive && (a.level || 0) === (g.level || 0) && a.team !== g.team) { const d = dist(a.x, a.y, g.x, g.y); if (d < NADE_RADIUS.he && this.los(g.x, g.y, a.x, a.y, g.level || 0)) this.damage(g.owner, a, 60 * (1 - d / NADE_RADIUS.he) + 10, 300); }
         }
-        else if (g.type === 'flash') { this.audio.beep(true); for (const a of this.actors) if (a.alive && (a.level || 0) === (g.level || 0) && a.team !== g.team && dist(a.x, a.y, g.x, g.y) < 140 && this.los(g.x, g.y, a.x, a.y, g.level || 0)) a.blind = 2.0; }
-        else if (g.type === 'smoke') { this.clouds.push({ x: g.x, y: g.y, r: NADE_RADIUS.smoke, life: 12, level: g.level || 0 }); this.audio.ui(); }
-        else if (g.type === 'fire') { this.fires.push({ x: g.x, y: g.y, r: 30, life: 6, owner: g.owner, team: g.team, level: g.level || 0 }); this.audio.plant(); }
+        // 闪光弹：不分敌我，距离 + 朝向双衰减（背对闪光仅受 1/4 强度），致盲最长 2.5 秒
+        else if (g.type === 'flash') {
+          this.audio.beep(true);
+          this.effects.push({ type: 'flash', x: g.x, y: g.y, life: 0.35, max: 0.35, level: g.level || 0 });
+          const R = NADE_RADIUS.flash;
+          for (const a of this.actors) {
+            if (!a.alive || (a.level || 0) !== (g.level || 0)) continue;
+            const d = dist(a.x, a.y, g.x, g.y);
+            if (d >= R || !this.los(g.x, g.y, a.x, a.y, g.level || 0)) continue;
+            const facing = Math.cos(angleDiff(a.angle, angleTo(a.x, a.y, g.x, g.y)));
+            const view = 0.25 + 0.75 * Math.max(0, facing);
+            a.blind = Math.max(a.blind, (1 - d / R) * view * 2.5);
+          }
+        }
+        else if (g.type === 'smoke') { this.clouds.push({ x: g.x, y: g.y, r: NADE_RADIUS.smoke, age: 0, life: 12, level: g.level || 0 }); this.audio.ui(); }
+        else if (g.type === 'fire') { this.fires.push({ x: g.x, y: g.y, r: NADE_RADIUS.fire, life: 6, owner: g.owner, team: g.team, level: g.level || 0 }); this.audio.plant(); }
         else if (g.type === 'decoy') { this.audio.shot('rifle'); }
       }
     }
     this.grenades = this.grenades.filter(g => !g.dead);
-    for (const c of this.clouds) c.life -= dt;
+    for (const c of this.clouds) {
+      c.life -= dt; c.age += dt;
+      const t = Math.min(1, c.age / 2.5);
+      c.curR = c.r * (1 - Math.pow(1 - t, 3));
+    }
     this.clouds = this.clouds.filter(c => c.life > 0);
     for (const f of this.fires) {
       f.life -= dt;
       if (Math.random() < 0.3) this.ember(f.x, f.y);
-      for (const a of this.actors) if (a.alive && (a.level || 0) === (f.level || 0) && a.team !== f.team && dist(a.x, a.y, f.x, f.y) < f.r) this.damage(f.owner, a, 14 * dt, 300, true);
+      for (const a of this.actors) if (a.alive && (a.level || 0) === (f.level || 0) && a.team !== f.team && dist(a.x, a.y, f.x, f.y) < f.r) this.damage(f.owner, a, 24 * dt, 300, true);
     }
     this.fires = this.fires.filter(f => f.life > 0);
   }
@@ -434,7 +460,10 @@ export class Game {
 
   _playerControl(dt) {
     const p = this.player, inp = this.input;
-    if (!p.alive) { p.scoping = false; p.scopeT = 0; return; }
+    if (!p.alive) {
+      if (inp.justPressed('KeyE')) this.takeoverMate();
+      p.scoping = false; p.scopeT = 0; return;
+    }
     const [px, py] = this.cam.worldToScreen(p.x, p.y);
     const c0 = Math.cos(p.angle), s0 = Math.sin(p.angle);
     const sdx0 = c0 - s0, sdy0 = (c0 + s0) / 2;
@@ -448,7 +477,9 @@ export class Game {
     const msx = px + ux0 * reach * CHAR_SCALE;
     const msy = py + (gy0 + bob0 + uy0 * reach) * CHAR_SCALE;
     p.mzS = [msx * this.cam.zoom, msy * this.cam.zoom];
-    const [wdx, wdy] = this.cam.screenDirToWorld(inp.mouse.x - p.mzS[0], inp.mouse.y - p.mzS[1]);
+    // 以枪枢而非枪口为瞄准原点：目标比枪短时枪口会在目标前后跳动，导致方向每帧反跳抽搐
+    const ox = px * this.cam.zoom, oy = (py + (gy0 + bob0) * CHAR_SCALE) * this.cam.zoom;
+    const [wdx, wdy] = this.cam.screenDirToWorld(inp.mouse.x - ox, inp.mouse.y - oy);
     p.angle = Math.atan2(wdy, wdx);
     p.mzW = this.cam.screenToWorld(msx, msy + 11);
     let mx = 0, my = 0;
@@ -457,7 +488,7 @@ export class Game {
     p.walking = inp.down('ShiftLeft') || inp.down('ShiftRight');
     if (mx || my) {
       const [nx, ny] = norm(mx, my);
-      const sp = p.walking ? PLAYER.walkSpeed : PLAYER.speed;
+      const sp = (p.walking ? PLAYER.walkSpeed : PLAYER.speed) * (p.slot === 'knife' ? 1.15 : 1);
       moveActor(this.map, p, nx * sp * dt, ny * sp * dt);
       p.moving = true; p.moveX = nx; p.moveY = ny;
       p.footT -= dt; if (p.footT <= 0 && !p.walking) { this.audio.footstep(); this.dust(p.x, p.y); p.footT = 0.3; }
@@ -500,6 +531,8 @@ export class Game {
     const wantDefuse = p.team === TEAM.CT && nearBomb;
     const wantPlant = p.team === TEAM.T && this.bomb.carrier === p && this.bomb.state === 'carried' && (p.level || 0) === 0 && !!this.map.siteAt(p.x, p.y);
     const di = this.drops.findIndex(d => dist(p.x, p.y, d.x, d.y) < 16);
+    const nearPickup = this.bomb.state === 'dropped' && p.team === TEAM.T && (p.level || 0) === (this.bomb.level || 0) && dist(p.x, p.y, this.bomb.x, this.bomb.y) < 14;
+    if (nearPickup && inp.justPressed('KeyE')) { this.bomb.state = 'carried'; this.bomb.carrier = p; this.audio.buy(); this.addMsg('你拾取了炸弹'); for (const a of this.actors) if (a.brain && a.brain.role === 'carrier') { a.brain.role = 'push'; a.brain.repathT = 0; } }
     if (di >= 0 && inp.justPressed('KeyE') && !wantDefuse && !wantPlant) {
       const d = this.drops[di];
       const def = WEAPONS[d.id];
@@ -523,12 +556,12 @@ export class Game {
     g.resize(); g.begin();
     g.clear(COLORS.bg);
     const S = this.state;
+    this.g.canvas.style.cursor = (S === 'live' || S === 'roundover') ? 'none' : '';
     if (S === 'title') { drawTitle(g, this); return; }
     if (S === 'difficulty') { drawDifficulty(g, this); return; }
     if (S === 'settings' && this.pauseFrom === 'title') { this.drawBackground(g); drawSettings(g, this); return; }
     if (S === 'mapselect') { drawMapSelect(g, this); return; }
     if (S === 'exit') { drawExit(g, this); return; }
-    if (S === 'matching') { drawMatching(g, this); return; }
     if (S === 'loading') { drawLoading(g, this); return; }
     if (S === 'about') {
       this.bgG.resize(); this.bgG.begin();
@@ -560,13 +593,21 @@ export class Game {
     const items = [];
     for (const b of this.map.solidBlocks(cam)) items.push({ y: b.depth, f: () => this.map.drawBlock(g, cam, b.c, b.r, b.t) });
     for (const a of this.actors) items.push({ y: a.x + a.y, f: () => this._drawActor(g, cam, a) });
-    if (this.bomb && this.bomb.state === 'planted') items.push({ y: this.bomb.x + this.bomb.y, f: () => this._drawBomb(g, cam) });
+    if (this.bomb && (this.bomb.state === 'planted' || this.bomb.state === 'dropped')) items.push({ y: this.bomb.x + this.bomb.y, f: () => this._drawBomb(g, cam) });
     for (const gr of this.grenades) items.push({ y: gr.x + gr.y, f: () => this._drawNade(g, cam, gr) });
     items.sort((p, q) => p.y - q.y);
     for (const it of items) it.f();
     if (S === 'live') this._drawNadePreview(g, cam);
     for (const b of this.bullets) { const bz = 11 + (b.level ? UP_H : 0); const [x, y] = cam.worldToScreen(b.x, b.y, bz); const [tx, ty] = cam.worldToScreen(b.x - b.dx * 6, b.y - b.dy * 6, bz); g.glow(x, y, 5, 'rgba(255,242,168,0.35)', 'rgba(255,242,168,0)'); g.line(tx, ty, x, y, COLORS.bullet, 1.2); }
-    for (const c of this.clouds) { const [x, y] = cam.worldToScreen(c.x, c.y, 6 + (c.level ? UP_H : 0)); g.circle(x, y, c.r, 'rgba(205,205,205,0.5)'); g.circle(x, y, c.r * 0.7, 'rgba(222,222,222,0.55)'); g.circle(x, y, c.r * 0.4, 'rgba(235,235,235,0.5)'); }
+    for (const c of this.clouds) {
+      const [x, y] = cam.worldToScreen(c.x, c.y, 6 + (c.level ? UP_H : 0));
+      const r = c.curR || 0;
+      if (r <= 0) continue;
+      const al = Math.min(1, (c.age || 0) / 1.2) * Math.min(1, c.life / 2);
+      g.circle(x, y, r, `rgba(205,205,205,${0.5 * al})`);
+      g.circle(x, y, r * 0.7, `rgba(222,222,222,${0.55 * al})`);
+      g.circle(x, y, r * 0.4, `rgba(235,235,235,${0.5 * al})`);
+    }
     this._drawEffects(g, cam);
     this._drawParticles(g, cam);
     this.cam.x = ox; this.cam.y = oy;
@@ -620,7 +661,7 @@ export class Game {
           g.ring(x1, y1, 3, 'rgba(143,211,255,0.5)', 1);
         }
       }
-      if (!this.player.scoping) this._drawCrosshair(g); else this._drawHitMark(g); this._drawNadeCharge(g); if (this.player.blind > 0) g.rect(0, 0, VIEW_W, VIEW_H, `rgba(255,255,255,${Math.min(0.9, this.player.blind / 2)})`);
+      if (!this.player.scoping) this._drawCrosshair(g); else this._drawHitMark(g); this._drawNadeCharge(g); if (this.player.blind > 0) g.rect(0, 0, VIEW_W, VIEW_H, `rgba(255,255,255,${Math.min(1, this.player.blind / 1.4)})`);
     }
     if (S === 'buy' && this.buyOpen) drawBuy(g, this);
     if (S === 'buy' && !this.buyOpen) g.text('按 B 打开购买菜单 · Enter 直接开始', VIEW_W / 2, VIEW_H - 12, { align: 'center', color: COLORS.dim, size: 8, font: CJK });
@@ -659,7 +700,8 @@ export class Game {
     }
     const adx = Math.cos(a.angle), ady = Math.sin(a.angle);
     const sdx = adx - ady, sdy = (adx + ady) / 2;
-    const dir = sdx >= 0 ? 1 : -1;
+    const dir = Math.abs(sdx) < 0.06 ? (a._dir || 1) : (sdx >= 0 ? 1 : -1);
+    a._dir = dir;
     const tilt = Math.max(-3, Math.min(3, sdy * 4));
     const wf = a.moving ? Math.floor(this.time * 10 + a.id) % 4 : 0;
     const walk = [-1.5, 0, 1.5, 0][wf];
@@ -736,6 +778,7 @@ export class Game {
       g.rect(x - w / 2, y - 26, w * frac, 2, frac > 0.5 ? COLORS.good : frac > 0.25 ? '#e0c060' : COLORS.bad);
     }
     if (a.planting || a.defusing) g.text(a.planting ? '下包…' : '拆包…', x, y - 31, { align: 'center', color: COLORS.text, size: 6, font: CJK });
+    else if (a.isPlayer && this.bomb && this.bomb.state === 'dropped' && a.team === TEAM.T && dist(a.x, a.y, this.bomb.x, this.bomb.y) < 14) g.text('按 E 拾取炸弹', x, y - 31, { align: 'center', color: COLORS.bomb, size: 6, font: CJK });
     ctx.globalAlpha = 1;
   }
 
@@ -743,8 +786,8 @@ export class Game {
     const def = a.curDef(); const id = def.id; const cat = def.cat;
     const metal = '#2e2e33', hi = '#4a4a52', dk = '#1f1f24', wood = '#7a5a3a', woodHi = '#9c7b46';
     ctx.save(); ctx.translate(0, gy);
-    ctx.rotate(dir > 0 ? sang : Math.atan2(Math.sin(sang), -Math.cos(sang)));
-    ctx.scale(dir, 1);
+    ctx.rotate(sang);
+    ctx.scale(1, dir);
     ctx.translate(-a.recoil * 4, a.reloadT > 0 ? 1.5 : 0);
     if (a.slot === 'nade') {
       ctx.fillStyle = '#3a3f48'; ctx.fillRect(2.5, -2.8, 2, 1.4);
@@ -759,12 +802,33 @@ export class Game {
       ctx.fillStyle = dk; ctx.fillRect(2, 1.5, 2, 2.5);
       ctx.fillStyle = '#e8e8ec'; ctx.fillRect(7, -1.8, 3, 0.8); ctx.fillRect(7, 1, 3, 0.8);
     } else if (cat === 'melee') {
-      ctx.fillStyle = '#c8ccd4'; ctx.fillRect(3, -1, 8, 1.6);
-      ctx.fillStyle = '#eef2f8'; ctx.fillRect(3, -1, 8, 0.6);
-      ctx.beginPath(); ctx.moveTo(11, -1); ctx.lineTo(13.5, -0.2); ctx.lineTo(11, 0.6); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#20232a'; ctx.fillRect(2, -1.4, 1.4, 2.6);
+      const px = 2.2;
+      const p = a.knifeAnim > 0 ? 1 - a.knifeAnim / KNIFE.flip : 1;
+      const open = Math.min(1, p / KNIFE.open);
+      const ha = Math.PI * (1 - Math.pow(1 - open, 3));
+      const sp = p <= KNIFE.open ? 0 : (p - KNIFE.open) / (1 - KNIFE.open);
+      const spin = Math.PI * 2 * (1 - Math.pow(1 - sp, 3));
+      ctx.save();
+      ctx.scale(0.72, 0.72);
+      ctx.rotate(spin);
+      const bg = ctx.createLinearGradient(px, 0, 14, 0);
+      bg.addColorStop(0, '#0c3b2a'); bg.addColorStop(0.45, '#1f9d55'); bg.addColorStop(0.7, '#5fe39a'); bg.addColorStop(1, '#0c3b2a');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.moveTo(px, -1.1); ctx.lineTo(11.5, -1.1); ctx.lineTo(14, -0.1); ctx.lineTo(11.5, 0.7); ctx.lineTo(px, 0.7); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(180,255,210,0.5)'; ctx.fillRect(px + 0.5, -1.0, 9, 0.4);
+      const handle = (ang, oy) => {
+        ctx.save(); ctx.translate(px, oy); ctx.rotate(ang);
+        ctx.fillStyle = '#14171b'; ctx.fillRect(0, -0.85, 11.5, 1.7);
+        ctx.fillStyle = '#27ae60'; ctx.fillRect(0.6, -0.35, 10.3, 0.7);
+        ctx.fillStyle = '#2a2f36'; ctx.fillRect(0, -0.85, 11.5, 0.4);
+        ctx.fillStyle = '#3ddc84'; ctx.fillRect(10.9, -0.5, 0.5, 1);
+        ctx.restore();
+      };
+      handle(ha, 0.8); handle(-ha, -0.8);
+      ctx.fillStyle = '#20232a'; ctx.fillRect(px - 1, -1.3, 1.6, 2.6);
       ctx.fillStyle = '#3a3f48'; ctx.fillRect(0, -1, 2.2, 1.8);
       ctx.fillStyle = '#26292f'; ctx.fillRect(0, -0.2, 2.2, 1);
+      ctx.restore();
     } else if (cat === 'pistol') {
       ctx.fillStyle = metal; ctx.fillRect(2, -1.4, 6.5, 2);
       ctx.fillStyle = hi; ctx.fillRect(2, -1.4, 6.5, 0.8);
@@ -834,13 +898,20 @@ export class Game {
   }
 
   _drawBomb(g, cam) {
-    const b = this.bomb; if (!b || b.state !== 'planted') return;
-    const [x, y] = cam.worldToScreen(b.x, b.y);
+    const b = this.bomb;
+    if (!b || (b.state !== 'planted' && b.state !== 'dropped')) return;
+    // 掉落态抬高绘制，避免与同点掉落的武器重叠
+    const [x, y] = cam.worldToScreen(b.x, b.y, b.state === 'dropped' ? 6 : 0);
     g.rect(x - 3, y - 2, 6, 4, '#3a2a2a'); g.rect(x - 3, y - 2, 6, 1, '#5a3a3a');
-    const blink = Math.sin(this.time * (b.timer < 10 ? 16 : 6)) > 0;
-    if (blink) g.glow(x + 2, y - 1, 10, 'rgba(255,90,90,0.5)', 'rgba(255,90,90,0)');
-    g.circle(x + 2, y - 1, 1, blink ? '#ff5a5a' : '#5a2a2a');
-    if (b.defuseProgress > 0) { g.rect(x - 8, y - 8, 16, 2, '#222'); g.rect(x - 8, y - 8, 16 * b.defuseProgress, 2, COLORS.good); }
+    if (b.state === 'planted') {
+      const blink = Math.sin(this.time * (b.timer < 10 ? 16 : 6)) > 0;
+      if (blink) g.glow(x + 2, y - 1, 10, 'rgba(255,90,90,0.5)', 'rgba(255,90,90,0)');
+      g.circle(x + 2, y - 1, 1, blink ? '#ff5a5a' : '#5a2a2a');
+      if (b.defuseProgress > 0) { g.rect(x - 8, y - 8, 16, 2, '#222'); g.rect(x - 8, y - 8, 16 * b.defuseProgress, 2, COLORS.good); }
+    } else {
+      g.glow(x + 2, y - 1, 8, 'rgba(255,90,90,0.35)', 'rgba(255,90,90,0)');
+      g.circle(x + 2, y - 1, 1, '#ff5a5a');
+    }
   }
 
   _drawEffects(g, cam) {
@@ -872,6 +943,11 @@ export class Game {
         g.circle(bx, by, (1 - t) * 30 + 2, `rgba(255,220,120,${t * 0.5})`);
         g.circle(bx + 8, by - 6, (1 - t) * 14 + 3, `rgba(90,90,90,${t * 0.4})`);
         g.circle(bx - 9, by + 4, (1 - t) * 12 + 3, `rgba(70,70,70,${t * 0.35})`);
+      }
+      else if (e.type === 'flash') {
+        const [fx, fy] = cam.worldToScreen(e.x, e.y, e.level ? UP_H : 6);
+        g.glow(fx, fy, (1 - t) * 55 + 12, `rgba(255,255,255,${t})`, 'rgba(255,255,255,0)');
+        g.ring(fx, fy, (1 - t) * 40 + 6, `rgba(255,255,255,${t * 0.8})`, 2);
       }
     }
   }
@@ -963,10 +1039,10 @@ export class Game {
     }
     gap = Math.min(9, gap);
     const i = gap, o = gap + 3;
-    g.line(x - o, y, x - i, y, 'rgba(255,255,255,0.8)', 1);
-    g.line(x + i, y, x + o, y, 'rgba(255,255,255,0.8)', 1);
-    g.line(x, y - o, x, y - i, 'rgba(255,255,255,0.8)', 1);
-    g.line(x, y + i, x, y + o, 'rgba(255,255,255,0.8)', 1);
+    g.line(x - o, y, x - i, y, 'rgba(255,255,255,0.55)', 1);
+    g.line(x + i, y, x + o, y, 'rgba(255,255,255,0.55)', 1);
+    g.line(x, y - o, x, y - i, 'rgba(255,255,255,0.55)', 1);
+    g.line(x, y + i, x, y + o, 'rgba(255,255,255,0.55)', 1);
     this._drawHitMark(g);
   }
 

@@ -21,7 +21,7 @@ export const PLAYER = { radius: 6, hp: 100, speed: 98, walkSpeed: 46 };
 
 export const TIMING = {
   buy: 15, round: 115, bomb: 40, plant: 3.2, defuse: 10, defuseKit: 5, roundEnd: 4, over: 5,
-  matchMin: 3, matchMax: 23, loading: 2.2,
+  loading: 2.2,
 };
 
 // CS2 竞技经济
@@ -64,7 +64,7 @@ export const WEAPONS = {
   mp9:    { id: 'mp9',    name: 'MP9',        side: 'CT', cat: 'mid', price: 1250, dmg: 26, delay: 0.070, mag: 30, reserve: 120, reload: 1.7, spread: 0.070, speed: 540, range: 260, auto: true, kill: 600 },
   mp5:    { id: 'mp5',    name: 'MP5-SD',     side: 'both', cat: 'mid', price: 1400, dmg: 27, delay: 0.080, mag: 30, reserve: 120, reload: 1.8, spread: 0.060, speed: 540, range: 270, auto: true, kill: 600 },
   mp7:    { id: 'mp7',    name: 'MP7',        side: 'both', cat: 'mid', price: 1400, dmg: 29, delay: 0.080, mag: 30, reserve: 120, reload: 1.8, spread: 0.065, speed: 550, range: 270, auto: true, kill: 600 },
-  bizon:  { id: 'bizon',  name: 'PP-野牛',    side: 'both', cat: 'mid', price: 1300, dmg: 27, delay: 0.080, mag: 64, reserve: 120, reload: 2.0, spread: 0.080, speed: 540, range: 250, auto: true, kill: 600 },
+  bizon:  { id: 'bizon',  name: 'PP-野牛',    side: 'both', cat: 'mid', price: 1300, dmg: 27, delay: 0.080, mag: 64, reserve: 120, reload: 1.3, spread: 0.080, speed: 540, range: 250, auto: true, kill: 600 },
   xm1014: { id: 'xm1014', name: 'XM1014',     side: 'both', cat: 'mid', price: 2000, dmg: 12, delay: 0.80, mag: 7,  reserve: 32,  reload: 2.4, spread: 0.120, speed: 480, range: 160, auto: false, kill: 900, pellets: 6 },
 
   galil:  { id: 'galil',  name: '加利尔AR',   side: 'T',  cat: 'rifle', price: 1800, dmg: 30, delay: 0.09, mag: 35, reserve: 90, reload: 2.2, spread: 0.040, speed: 640, range: 380, auto: true, kill: 300 },
@@ -78,7 +78,7 @@ export const WEAPONS = {
   awp:    { id: 'awp',    name: 'AWP',        side: 'both', cat: 'rifle', price: 4750, dmg: 115, delay: 1.40, mag: 5, reserve: 30, reload: 2.8, spread: 0.004, speed: 950, range: 560, auto: false, kill: 100 },
 
   zeus:   { id: 'zeus',   name: '宙斯x27电击枪', side: 'both', cat: 'gear', price: 200, dmg: 200, delay: 1.0, mag: 1, reserve: 0, reload: 0, spread: 0, speed: 0, range: 26, auto: false, kill: 0 },
-  knife:  { id: 'knife',  name: '军刀',         side: 'both', cat: 'melee', price: 0, dmg: 50, delay: 0.5, mag: 0, reserve: 0, reload: 0, spread: 0, speed: 0, range: 30, auto: false, kill: 1500 },
+  knife:  { id: 'knife',  name: '蝴蝶刀',       side: 'both', cat: 'melee', price: 0, dmg: 50, delay: 0.5, mag: 0, reserve: 0, reload: 0, spread: 0, speed: 0, range: 30, auto: false, kill: 1500 },
 };
 
 export const GEAR = {
@@ -124,7 +124,7 @@ export const weaponsFor = (side, cat) => Object.values(WEAPONS).filter(w => w.ca
 // 系数按「跑打+满热量时可靠命中距离」标定：pistol≈7格 / mid≈4格 / rifle·sniper≈2格（1格=TILE）。
 export const spreadCat = (def) => (def.id === 'awp' || def.id === 'ssg08') ? 'sniper' : (def.id === 'xm1014' ? 'shotgun' : def.cat);
 export const SPREAD = {
-  move:      { pistol: 0.044, mid: 0.035, rifle: 0.090, sniper: 0.186, shotgun: 0, gear: 0.020 },
+  move:      { pistol: 0.12, mid: 0.10, rifle: 0.24, sniper: 0.50, shotgun: 0.05, gear: 0.05 },
   heatMax:   { pistol: 0.024, mid: 0.042, rifle: 0.090, sniper: 0.097, shotgun: 0, gear: 0.020 },
   heatPerShot:{ pistol: 0.004, mid: 0.012, rifle: 0.030, sniper: 0.050, shotgun: 0, gear: 0.010 },
   heatDecay: { pistol: 0.060, mid: 0.100, rifle: 0.120, sniper: 0.100, shotgun: 0, gear: 0.060 },
@@ -133,3 +133,6 @@ export const isSniper = (def) => def.id === 'awp' || def.id === 'ssg08';
 
 // 狙击长按瞄准：zoom 聚焦鼠标、镜半径随按住时间收缩、镜外渐模糊
 export const SCOPE = { zoom: 1.13, focus: 0.55, time: 0.9, r0: 90, r1: 26, blur: 6 };
+
+// 蝴蝶刀切出动画：前 open 段双柄绕轴反向开合，后段整刀绕握柄甩转一圈
+export const KNIFE = { flip: 0.95, open: 0.42 };
